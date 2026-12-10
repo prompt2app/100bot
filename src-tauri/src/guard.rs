@@ -12,14 +12,14 @@ pub fn check(tool: &str, input: &Value) -> Result<(), String> {
         "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
             let path = input.get("file_path").or_else(|| input.get("notebook_path")).and_then(|v| v.as_str()).unwrap_or("");
             if let Some(p) = hit(path) {
-                return Err(format!("百器：{path} 属于受保护路径（{p}），不能自动修改。请停下，在原平台说明需要人工处理。"));
+                return Err(format!("百工：{path} 属于受保护路径（{p}），不能自动修改。请停下，在原平台说明需要人工处理。"));
             }
         }
         "Bash" => {
             let cmd = input.get("command").and_then(|v| v.as_str()).unwrap_or("");
             if WRITE_HINTS.iter().any(|w| cmd.contains(w)) {
                 if let Some(p) = PROTECTED.iter().find(|p| cmd.contains(p.trim_end_matches('/'))) {
-                    return Err(format!("百器：这条命令会写受保护路径（{p}），已拦下。请停下，在原平台说明需要人工处理。"));
+                    return Err(format!("百工：这条命令会写受保护路径（{p}），已拦下。请停下，在原平台说明需要人工处理。"));
                 }
             }
         }

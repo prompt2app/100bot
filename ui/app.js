@@ -1,4 +1,4 @@
-// 百器界面：数据全部来自 Rust 后台（invoke），每 2 秒刷新一次。
+// 百工界面：数据全部来自 Rust 后台（invoke），每 2 秒刷新一次。
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const T = window.__TAURI__;

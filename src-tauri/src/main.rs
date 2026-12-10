@@ -219,7 +219,7 @@ fn main() {
     let _ = ws::ensure(&root);
     let path_env = run::login_path();
     let mut runs = App::load_runs(&root);
-    for r in runs.iter_mut().filter(|r| r.status == "running") { r.status = "failed".into(); r.summary = "百器重启时中断".into(); }
+    for r in runs.iter_mut().filter(|r| r.status == "running") { r.status = "failed".into(); r.summary = "百工重启时中断".into(); }
     let app = App {
         inner: Arc::new(Mutex::new(Inner {
             claude: run::find_claude(&path_env),
@@ -238,10 +238,10 @@ fn main() {
         .menu(|h| {
             use tauri::menu::{Menu, PredefinedMenuItem as P, Submenu};
             Menu::with_items(h, &[
-                &Submenu::with_items(h, "百器", true, &[
-                    &P::about(h, Some("关于百器"), Some(tauri::menu::AboutMetadata { name: Some("百器 100work".into()), comments: Some("自动写代码机器人".into()), ..Default::default() }))?, &P::separator(h)?,
-                    &P::hide(h, Some("隐藏百器"))?, &P::hide_others(h, Some("隐藏其他"))?, &P::show_all(h, Some("全部显示"))?,
-                    &P::separator(h)?, &P::quit(h, Some("退出百器"))?,
+                &Submenu::with_items(h, "百工", true, &[
+                    &P::about(h, Some("关于百工"), Some(tauri::menu::AboutMetadata { name: Some("百工 100work".into()), comments: Some("自动写代码机器人".into()), ..Default::default() }))?, &P::separator(h)?,
+                    &P::hide(h, Some("隐藏百工"))?, &P::hide_others(h, Some("隐藏其他"))?, &P::show_all(h, Some("全部显示"))?,
+                    &P::separator(h)?, &P::quit(h, Some("退出百工"))?,
                 ])?,
                 &Submenu::with_items(h, "编辑", true, &[
                     &P::undo(h, Some("撤销"))?, &P::redo(h, Some("重做"))?, &P::separator(h)?,
@@ -273,7 +273,7 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("启动失败")
         .run(|h, e| {
-            // 退出百器时，把正在跑的 Claude 整组结束，免得它在后台继续干活
+            // 退出百工时，把正在跑的 Claude 整组结束，免得它在后台继续干活
             if let tauri::RunEvent::Exit = e {
                 if let Some(pid) = h.state::<App>().inner.lock().unwrap().pid {
                     #[cfg(unix)]
