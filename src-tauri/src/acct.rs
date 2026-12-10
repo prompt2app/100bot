@@ -48,7 +48,8 @@ pub fn save(mut a: Account, old_name: Option<&str>) -> Result<(), String> {
     if !["git", "svn", "ssh", "apikey", "custom"].contains(&a.kind.as_str()) { return Err("类型不对".into()); }
     let mut all = list();
     let old = old_name.unwrap_or(&a.name).to_string();
-    if old != a.name && all.iter().any(|x| x.name == a.name) { return Err("已有同名账号".into()); }
+    // 新建（没有旧名）或改名时，名字不能和已有账号重复，免得悄悄覆盖掉别的账号和它的密码
+    if (old_name.is_none() || old != a.name) && all.iter().any(|x| x.name == a.name) { return Err("已有同名账号".into()); }
     let prev_secret = secret_of(&old);
     let secret = if a.secret.is_empty() { prev_secret.clone() } else { Some(a.secret.clone()) };
     if a.kind == "apikey" && a.fields.get("var").map(|v| v.trim().is_empty()).unwrap_or(true) {

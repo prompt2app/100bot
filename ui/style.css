@@ -255,3 +255,14 @@ input,textarea{-webkit-user-select:text;-webkit-user-select:text;user-select:tex
 .doc .msg-h{font-size:12px;color:var(--text-3);margin-bottom:3px}
 .doc .msg-b>:last-child{margin-bottom:0}
 .doc .msg-b ul,.doc .msg-b ol{margin-bottom:6px}
+.row .lead.kind-lead{width:auto;padding-top:1px}
+.kind-tag{font-size:11px;font-weight:600;padding:1px 7px;border-radius:9px;white-space:nowrap}
+.kind-tag.task{background:#e3effd;color:#1d64c8}
+.kind-tag.project{background:#efe8fb;color:#6b3fc0}
+@media (prefers-color-scheme:dark){.kind-tag.task{background:#1d3550;color:#8cbcf5}.kind-tag.project{background:#33274a;color:#c3a6f2}}
+/* 窗口窄时：表单提示换到下一行，不挤成竖条、不出横向滚动；左侧导航可滚动，不被底部压住 */
+.form{grid-template-columns:120px minmax(0,1fr)}
+.form .val{flex-wrap:wrap;min-width:0}
+.form .val>.hint,.form .val>small{flex:1 1 220px;min-width:0}
+.idtag{white-space:nowrap}
+#nav{flex:1 1 auto;min-height:0;overflow-y:auto}

@@ -4,7 +4,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const T = window.__TAURI__;
 const call = (cmd, args) => T.core.invoke(cmd, args);
 
-const S = {
+const S = { deciding: new Set(),
   view: "confirm", // confirm | accept | running | recent | task:<名> | project | settings
   sel: null,
   checked: new Set(),
@@ -61,8 +61,11 @@ const mdBody = (t) => {
 async function refresh() {
   try {
     const [ov, tasks, confirm, accept] = await Promise.all([call("overview"), call("list_tasks"), call("list_pending", { kind: "confirm" }), call("list_pending", { kind: "accept" })]);
-    S.ov = ov; S.tasks = tasks; S.pendingAll = { confirm, accept };
-    const pending = S.view === "accept" ? accept : confirm;
+    // 正在记录决定的单子，后台还没挪走前别让刷新把它们放回来
+    const hid = (l) => (S.deciding.size ? l.filter((p) => !S.deciding.has(p.file)) : l);
+    S.ov = ov; S.tasks = tasks; S.pendingAll = { confirm: hid(confirm), accept: hid(accept) };
+    if (S.deciding.size) { S.ov.confirm = S.pendingAll.confirm.length; S.ov.accept = S.pendingAll.accept.length; }
+    const pending = S.view === "accept" ? S.pendingAll.accept : S.pendingAll.confirm;
     S.pending = pending;
     for (const f of [...S.checked]) if (!pending.some((p) => p.file === f)) S.checked.delete(f);
     if (S.view.startsWith("task:") || S.view === "recent" || S.view === "running") {
@@ -161,8 +164,8 @@ function renderList() {
     if (S.sel && !tr.some((x) => x.id === S.sel)) S.sel = null;
     if (!S.sel && tr.length) S.sel = tr[0].id;
     html = tr.map((x) => `<div class="row ${S.sel === x.id ? "on" : ""}" tabindex="0" data-sel="${esc(x.id)}">
-        <span class="lead"><span class="ico" style="color:var(--text-3)">${x.kind === "task" ? "●" : "▤"}</span></span><span class="t">${esc(x.name)}</span><span></span>
-        <span class="s">${x.kind === "task" ? "任务" : "项目"} · ${esc(x.deleted)} 删除</span></div>`).join("") ||
+        <span class="lead kind-lead"><span class="kind-tag ${x.kind}">${x.kind === "task" ? "任务" : "项目"}</span></span><span class="t">${esc(x.name)}</span><span></span>
+        <span class="s">${esc(x.deleted)} 删除</span></div>`).join("") ||
       `<div class="empty">回收站是空的。<br>删除的任务和项目会先放在这里，可以恢复。</div>`;
   } else if (v === "project") {
     title = "项目";
@@ -284,7 +287,7 @@ function transcript(t) {
     else if (s.kind === "say" || s.kind === "done") text = md(s.text);
     return `<div class="step ${s.kind}"><span class="time">${esc(s.t)}</span><span class="k">${icon[s.kind] || "·"}</span><span class="body">${text}</span></div>`;
   }).join("");
-  return `<div class="doc" style="padding-bottom:0"><div class="meta">${r ? `${esc(r.task)} · ${timeOf(r.start)} 开始 · ${dur(r)}` : ""}</div></div>
+  return `<div class="doc" style="padding-bottom:0;flex:0 0 auto"><div class="meta">${r ? `${esc(r.task)} · ${timeOf(r.start)} 开始 · ${dur(r)}` : ""}</div></div>
     <div class="transcript">${steps}${live ? `<div class="step live"><span class="time"></span><span class="k">●</span><span class="body"><span class="caret"></span></span></div>` : ""}</div>`;
 }
 
@@ -378,7 +381,7 @@ document.addEventListener("keydown", (e) => {
   if (e.target.id === "ask" && e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); }
 });
 
-document.addEventListener("input", (e) => { if (e.target.closest(".detail") && e.target.id !== "note") S.dirty = true; });
+document.addEventListener("input", (e) => { if (e.target.closest(".detail") && e.target.id !== "note" && e.target.id !== "ask") S.dirty = true; });
 
 // 拖动左侧任务调整顺序（不用 HTML5 拖放，WebView 里不可靠）
 document.addEventListener("mousedown", (e) => {
@@ -400,7 +403,10 @@ document.addEventListener("mousedown", (e) => {
   const up = async () => {
     document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up);
     if (!on) return;
-    window.addEventListener("click", (c) => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true });
+    // 吞掉拖完紧跟的那一下 click；没有 click 跟着（比如在窗口外松手）就马上撤掉，免得吞掉下一次正常点击
+    const eat = (c) => { c.stopPropagation(); c.preventDefault(); };
+    window.addEventListener("click", eat, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", eat, { capture: true }), 0);
     it.classList.remove("dragging"); clear(); S.drag = false;
     if (!target || target === it) return;
     const names = S.tasks.map((t) => t.id);
@@ -439,9 +445,11 @@ document.addEventListener("click", async (e) => {
       S.pending = S.pending.filter((p) => !files.includes(p.file));
       if (S.pendingAll[S.view]) S.pendingAll[S.view] = S.pendingAll[S.view].filter((p) => !files.includes(p.file));
       S.checked.clear(); S.sel = null; render();
+      files.forEach((f) => S.deciding.add(f));
       let tasks;
       try { tasks = await call("decide", { kind: S.view, files, decision: d, note }); }
       catch (er) { toast(String(er)); return refresh(); }
+      finally { files.forEach((f) => S.deciding.delete(f)); }
       toast(`已记录「${d}」${tasks.length ? "，已让「" + tasks.join("、") + "」接着处理" : ""}`);
       return refresh();
     }

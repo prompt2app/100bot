@@ -169,6 +169,8 @@ pub fn steps_from_log(path: &Path) -> Vec<Step> {
 
 impl App {
     pub fn settings_path() -> PathBuf {
+        // 测试用：指定另一份设置（另一个工作区），不影响正在用的那份
+        if let Ok(p) = std::env::var("TASKBOT_SETTINGS") { if !p.is_empty() { return PathBuf::from(p); } }
         dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("taskbot").join("settings.json")
     }
 

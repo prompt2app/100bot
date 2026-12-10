@@ -5,6 +5,8 @@ mod guard;
 mod run;
 mod sched;
 mod ws;
+#[cfg(test)]
+mod deep_tests;
 
 use run::{App, Inner, Run, Settings, Step};
 use serde::Serialize;
