@@ -31,6 +31,24 @@ marked.use({
   },
 });
 const md = (t) => {
+  // 末尾「## 讨论」做成对话气泡：每条以 **我**（时间）： 或 **AI**（时间）： 开头
+  t = String(t || "");
+  const d = t.search(/^##\s*讨论\s*$/m);
+  if (d < 0) return mdBody(t);
+  // 讨论后面如果还有别的 ## 小节（如「## 更新」），照普通正文显示在气泡下面
+  const all = t.slice(d).replace(/^##\s*讨论\s*$/m, ""), nx = all.search(/^##\s/m);
+  const s = nx < 0 ? all : all.slice(0, nx), after = nx < 0 ? "" : all.slice(nx);
+  const msgs = [], re = /^\*\*(我|AI)\*\*\s*[（(]([^）)]*)[）)]\s*[：:]\s*/gm;
+  let x, last = null, pre = "";
+  while ((x = re.exec(s))) {
+    if (last) last.text = s.slice(last.end, x.index); else pre = s.slice(0, x.index);
+    last = { who: x[1], at: x[2], end: re.lastIndex }; msgs.push(last);
+  }
+  if (last) last.text = s.slice(last.end); else pre = s;
+  const chat = msgs.map((m) => `<div class="msg ${m.who === "我" ? "me" : "ai"}"><div class="msg-h">${m.who === "我" ? "我" : "AI"} · ${esc(m.at)}</div><div class="msg-b">${marked.parse(m.text.trim())}</div></div>`).join("");
+  return mdBody(t.slice(0, d)) + `<section class="chat"><h3>讨论</h3>${pre.trim() ? marked.parse(pre) : ""}${chat}</section>` + (after ? mdBody(after) : "");
+};
+const mdBody = (t) => {
   // 「技术细节」小节默认折叠：给人看的是前面的大白话
   const m = String(t || "").match(/^(#{2,3})\s*技术细节.*$/m);
   if (!m) return marked.parse(String(t || ""));
@@ -191,8 +209,9 @@ function renderDetailInner() {
         <div class="meta"><span>来自「${esc(p.task)}」</span><span>${timeOf(new Date(p.modified * 1000).toISOString())} ${v === "accept" ? "提交验收" : "等你确认"}</span></div>
         ${md(p.body)}</article>
         <div class="ask">${S.asking === p.file
-          ? `<div class="hint"><span class="spin"></span>AI 正在回复（会看单子和相关代码，一般 1～3 分钟），回复显示在上面「讨论」里，方案有变会直接改单子…</div>`
-          : `<textarea id="ask" rows="2" placeholder="有疑问或想改方案，跟 AI 讨论（Enter 发送，Shift+Enter 换行）"></textarea><button class="btn" data-act="ask">发送</button>`}</div>`;
+          ? `<div class="cli-row"><span class="cli-p">❯</span><div class="cli-busy"><span class="spin"></span>Claude Code 正在处理…（回复会显示在上面「讨论」里，做完会更新单子）</div></div>`
+          : `<div class="cli-row"><span class="cli-p">❯</span><textarea id="ask" rows="1" placeholder="跟 Claude Code 说话：提问、改方案，或直接下指令，例如「现在就发布」"></textarea></div>`}
+          <div class="cli-hint">Enter 发送 · Shift+Enter 换行 · 直接交给本机 Claude Code 执行</div></div>`;
     } else body = `<div class="empty" style="margin-top:80px">${v === "accept" ? "都验收完了。" : "没有要确认的。"}</div>`;
   } else if (v.startsWith("task:") || ((v === "running" || v === "recent") && S.runId)) {
     const t = task();
@@ -348,6 +367,9 @@ async function ask() {
   catch (e) { toast(String(e)); }
   finally { S.asking = null; await refresh(); const b = $(".detail-body"); if (b) b.scrollTop = b.scrollHeight; }
 }
+document.addEventListener("input", (e) => {
+  if (e.target.id === "ask") { e.target.style.height = "auto"; e.target.style.height = Math.min(e.target.scrollHeight, 200) + "px"; }
+});
 document.addEventListener("keydown", (e) => {
   if (e.target.id === "ask" && e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); }
 });

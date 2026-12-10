@@ -207,10 +207,13 @@ input:focus-visible+.switch{outline:2px solid var(--accent);outline-offset:2px}
 .nav-item.dim .name{color:var(--text-3)}
 .nav-item .st{margin-right:0;flex:none}
 .sheet .seg{display:flex;width:max-content;margin-bottom:4px}
-.ask{position:sticky;bottom:0;z-index:2;background:color-mix(in srgb,var(--content) 92%,transparent);backdrop-filter:blur(12px);border-top:1px solid var(--sep);padding:12px 28px;display:flex;gap:8px;align-items:flex-end}
-.ask textarea{flex:1;resize:none;border-radius:6px;border:1px solid var(--sep);background:var(--field);padding:6px 9px;outline:none;font:inherit;line-height:1.5}
-.ask textarea:focus{border-color:var(--accent)}
-.ask .hint{color:var(--text-2);padding:6px 0}
+.ask{position:sticky;bottom:0;z-index:2;background:var(--content);padding:0 28px 10px}
+.cli-row{display:flex;align-items:flex-start;gap:10px;border-top:1px solid var(--text-3);border-bottom:1px solid var(--text-3);padding:9px 2px}
+.cli-p{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:15px;line-height:22px;color:var(--text);flex:none}
+.ask textarea{flex:1;resize:none;border:0;background:transparent;outline:none;padding:0;font:14px/22px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:var(--text);max-height:200px;caret-color:var(--accent)}
+.ask textarea::placeholder{color:var(--text-3)}
+.cli-busy{flex:1;color:var(--text-2);font-size:13px;line-height:22px}
+.cli-hint{font-size:11.5px;color:var(--text-3);padding:6px 2px 0}
 input,textarea{-webkit-user-select:text;-webkit-user-select:text;user-select:text;cursor:text}
 .detail-body:has(.ask){display:flex;flex-direction:column}.detail-body:has(.ask) .doc{flex:1 0 auto}
 .nav-item.dragging{opacity:.45}
@@ -238,3 +241,17 @@ input,textarea{-webkit-user-select:text;-webkit-user-select:text;user-select:tex
 .idtag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px;background:var(--code);padding:1px 6px;border-radius:4px;margin-right:8px;-webkit-user-select:text;user-select:text}
 .trash-body{white-space:pre-wrap;font:12.5px/1.65 ui-monospace,"SF Mono",Menlo,monospace;background:var(--code);border-radius:8px;padding:12px 14px;-webkit-user-select:text;user-select:text}
 .side-foot+.brand{border-top:1px solid var(--sep);margin-top:10px;padding-top:12px}
+/* 单子正文：小节标题拉开层级、行距收紧、代码不再拆断 */
+.doc h1,.doc h2:not(:first-child),.doc h3,.doc h4{font-size:15px;margin:26px 0 10px;padding-top:14px;border-top:1px solid var(--sep)}
+.doc p{line-height:1.7}
+.doc li{line-height:1.65;margin:0 0 6px}
+.doc code{word-break:normal;overflow-wrap:anywhere}
+/* 讨论：对话气泡 */
+.doc .chat{margin-top:28px;padding-top:14px;border-top:1px solid var(--sep);display:flex;flex-direction:column;gap:12px}
+.doc .chat h3{margin:0 0 2px;padding:0;border:0}
+.doc .msg{max-width:88%;border-radius:12px;padding:9px 13px}
+.doc .msg.ai{align-self:flex-start;background:var(--code)}
+.doc .msg.me{align-self:flex-end;background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.doc .msg-h{font-size:12px;color:var(--text-3);margin-bottom:3px}
+.doc .msg-b>:last-child{margin-bottom:0}
+.doc .msg-b ul,.doc .msg-b ol{margin-bottom:6px}
