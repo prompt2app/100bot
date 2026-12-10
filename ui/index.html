@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>百器</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="drag side-top" data-tauri-drag-region></div>
+    <nav id="nav"></nav>
+    <div class="side-foot">
+      <label class="switch-row">
+        <span>
+          <b id="autoLabel">自动运行</b>
+          <small id="autoSub">按各任务的定时执行</small>
+        </span>
+        <input type="checkbox" id="auto" checked><i class="switch"></i>
+      </label>
+    </div>
+  </aside>
+
+  <section class="list">
+    <header class="bar" data-tauri-drag-region>
+      <h1 id="listTitle" data-tauri-drag-region></h1>
+    </header>
+    <div id="listBody" class="list-body"></div>
+  </section>
+
+  <main class="detail">
+    <header class="bar" data-tauri-drag-region>
+      <div class="bar-actions" id="detailActions"></div>
+    </header>
+    <div id="detailBody" class="detail-body"></div>
+  </main>
+</div>
+<div id="toast" class="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

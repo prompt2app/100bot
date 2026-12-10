@@ -1,0 +1,274 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod acct;
+mod guard;
+mod run;
+mod sched;
+mod ws;
+
+use run::{App, Inner, Run, Settings, Step};
+use serde::Serialize;
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tauri::{Manager, State};
+use ws::{Pending, Project, Task};
+
+type R<T> = Result<T, String>;
+
+#[derive(Serialize)]
+struct Overview {
+    root: String,
+    paused: bool,
+    claude: Option<String>,
+    current: Option<Run>,
+    queue: Vec<String>,
+    confirm: usize,
+    accept: usize,
+    today_ok: usize,
+    today_failed: usize,
+}
+
+#[derive(Serialize)]
+struct TaskRow {
+    #[serde(flatten)]
+    task: Task,
+    state: String, // run | queued | ok | bad | off | new
+    last_time: Option<String>,
+    last_summary: String,
+    next: Option<String>,
+    schedule_error: Option<String>,
+}
+
+fn root(app: &App) -> PathBuf {
+    app.inner.lock().unwrap().root.clone()
+}
+
+#[tauri::command]
+fn overview(app: State<App>) -> Overview {
+    let g = app.inner.lock().unwrap();
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let todays: Vec<&Run> = g.runs.iter().filter(|r| r.start.starts_with(&today)).collect();
+    Overview {
+        root: g.root.display().to_string(),
+        paused: g.paused,
+        claude: g.claude.as_ref().map(|p| p.display().to_string()),
+        current: g.current.and_then(|id| g.runs.iter().find(|r| r.id == id).cloned()),
+        queue: g.queue.iter().cloned().collect(),
+        confirm: ws::list_pending(&g.root, "confirm").len(),
+        accept: ws::list_pending(&g.root, "accept").len(),
+        today_ok: todays.iter().filter(|r| r.status == "ok").count(),
+        today_failed: todays.iter().filter(|r| r.status == "failed" || r.status == "timeout").count(),
+    }
+}
+
+#[tauri::command]
+fn list_tasks(app: State<App>) -> Vec<TaskRow> {
+    let root = root(&app);
+    let now = chrono::Local::now();
+    ws::load_tasks(&root).into_iter().map(|t| {
+        let (last, cur, queued, paused) = {
+            let g = app.inner.lock().unwrap();
+            let last = g.runs.iter().rev().find(|r| r.task == t.name && r.status != "running").cloned();
+            let cur = g.current.and_then(|id| g.runs.iter().find(|r| r.id == id)).map(|r| r.task == t.name).unwrap_or(false);
+            (last, cur, g.queue.contains(&t.name), g.paused)
+        };
+        let sched = sched::parse(&t.schedule);
+        let state = if cur { "run" } else if queued { "queued" } else if !t.enabled { "off" } else {
+            match last.as_ref().map(|r| r.status.as_str()) { Some("ok") => "ok", Some("stopped") => "ok", Some(_) => "bad", None => "new" }
+        };
+        let next = match (&sched, t.enabled && !paused) {
+            (Ok(s), true) => Some(sched::next(s, app.last_start(&t.name), now).format("%m-%d %H:%M").to_string()),
+            _ => None,
+        };
+        TaskRow {
+            state: state.into(),
+            last_time: last.as_ref().map(|r| r.start.clone()),
+            last_summary: last.map(|r| r.summary).unwrap_or_default(),
+            next,
+            schedule_error: sched.err(),
+            task: t,
+        }
+    }).collect()
+}
+
+#[tauri::command]
+fn save_task(app: State<App>, task: Task, old_name: Option<String>) -> R<()> {
+    sched::parse(&task.schedule)?;
+    ws::save_task(&root(&app), &task, old_name.as_deref())
+}
+
+#[tauri::command]
+fn set_enabled(app: State<App>, name: String, enabled: bool) -> R<()> {
+    ws::set_enabled(&root(&app), &name, enabled)
+}
+
+#[tauri::command]
+fn delete_item(app: State<App>, kind: String, name: String) -> R<()> {
+    ws::delete(&root(&app), &kind, &name)
+}
+
+#[tauri::command]
+fn list_projects(app: State<App>) -> Vec<Project> {
+    ws::load_projects(&root(&app))
+}
+
+#[tauri::command]
+fn save_project(app: State<App>, name: String, body: String, old_name: Option<String>) -> R<()> {
+    ws::save_project(&root(&app), &name, &body, old_name.as_deref())
+}
+
+#[tauri::command]
+fn list_pending(app: State<App>, kind: String) -> Vec<Pending> {
+    ws::list_pending(&root(&app), &kind)
+}
+
+#[tauri::command]
+fn decide(app: State<App>, kind: String, files: Vec<String>, decision: String, note: String) -> R<Vec<String>> {
+    let root = root(&app);
+    let mut tasks = vec![];
+    for f in files {
+        let t = ws::decide(&root, &kind, &f, &decision, &note)?;
+        if !t.is_empty() && !tasks.contains(&t) { tasks.push(t); }
+    }
+    let names: Vec<String> = ws::load_tasks(&root).into_iter().map(|t| t.name).collect();
+    for t in &tasks { if names.contains(t) { app.enqueue(t); } }
+    Ok(tasks)
+}
+
+#[tauri::command]
+fn list_runs(app: State<App>, task: Option<String>, limit: usize) -> Vec<Run> {
+    let g = app.inner.lock().unwrap();
+    g.runs.iter().rev().filter(|r| task.as_ref().map(|t| &r.task == t).unwrap_or(true)).take(limit).cloned().collect()
+}
+
+#[tauri::command]
+fn run_steps(app: State<App>, id: u64, from: usize) -> Vec<Step> {
+    let g = app.inner.lock().unwrap();
+    let Some(r) = g.runs.iter().find(|r| r.id == id) else { return vec![] };
+    let steps = if r.steps.is_empty() { run::steps_from_log(std::path::Path::new(&r.log)) } else { r.steps.clone() };
+    steps.into_iter().skip(from).collect()
+}
+
+#[tauri::command]
+fn run_now(app: State<App>, name: String) -> bool {
+    app.enqueue(&name)
+}
+
+#[tauri::command]
+fn stop(app: State<App>) {
+    app.stop.notify_waiters();
+}
+
+#[tauri::command]
+fn set_paused(app: State<App>, paused: bool) {
+    app.inner.lock().unwrap().paused = paused;
+    app.save_settings();
+}
+
+#[tauri::command]
+fn set_root(app: State<App>, path: String) -> R<()> {
+    let p = PathBuf::from(&path);
+    ws::ensure(&p).map_err(|e| e.to_string())?;
+    {
+        let mut g = app.inner.lock().unwrap();
+        if g.current.is_some() { return Err("有任务正在运行，停下后再换工作区".into()); }
+        g.runs = App::load_runs(&p);
+        g.queue.clear();
+        g.root = p;
+    }
+    app.save_settings();
+    Ok(())
+}
+
+#[tauri::command]
+fn list_accounts() -> Vec<acct::Account> {
+    acct::list()
+}
+
+#[tauri::command]
+fn save_account(account: acct::Account, old_name: Option<String>) -> R<()> {
+    acct::save(account, old_name.as_deref())
+}
+
+#[tauri::command]
+fn delete_account(name: String) -> R<()> {
+    acct::delete(&name)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(|s| s.as_str()) {
+        Some("--guard") => guard::main(),
+        Some("--git-cred") => acct::git_cred_main(&args),
+        _ => {}
+    }
+    let settings: Settings = std::fs::read_to_string(App::settings_path()).ok()
+        .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let root = settings.root.unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join("TaskBot"));
+    let _ = ws::ensure(&root);
+    let path_env = run::login_path();
+    let mut runs = App::load_runs(&root);
+    for r in runs.iter_mut().filter(|r| r.status == "running") { r.status = "failed".into(); r.summary = "百器重启时中断".into(); }
+    let app = App {
+        inner: Arc::new(Mutex::new(Inner {
+            claude: run::find_claude(&path_env),
+            root, paused: settings.paused, queue: VecDeque::new(), current: None, pid: None, runs, path_env,
+        })),
+        wake: Arc::new(tokio::sync::Notify::new()),
+        stop: Arc::new(tokio::sync::Notify::new()),
+    };
+    app.save_settings();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .manage(app.clone())
+        .menu(|h| {
+            use tauri::menu::{Menu, PredefinedMenuItem as P, Submenu};
+            Menu::with_items(h, &[
+                &Submenu::with_items(h, "百器", true, &[
+                    &P::about(h, Some("关于百器"), Some(tauri::menu::AboutMetadata { name: Some("百器 100work".into()), comments: Some("自动写代码机器人".into()), ..Default::default() }))?, &P::separator(h)?,
+                    &P::hide(h, Some("隐藏百器"))?, &P::hide_others(h, Some("隐藏其他"))?, &P::show_all(h, Some("全部显示"))?,
+                    &P::separator(h)?, &P::quit(h, Some("退出百器"))?,
+                ])?,
+                &Submenu::with_items(h, "编辑", true, &[
+                    &P::undo(h, Some("撤销"))?, &P::redo(h, Some("重做"))?, &P::separator(h)?,
+                    &P::cut(h, Some("剪切"))?, &P::copy(h, Some("复制"))?, &P::paste(h, Some("粘贴"))?, &P::select_all(h, Some("全选"))?,
+                ])?,
+                &Submenu::with_items(h, "窗口", true, &[
+                    &P::minimize(h, Some("最小化"))?, &P::maximize(h, Some("缩放"))?, &P::separator(h)?, &P::close_window(h, Some("关闭窗口"))?,
+                ])?,
+            ])
+        })
+        .setup(move |a| {
+            let win = a.get_webview_window("main").unwrap();
+            #[cfg(target_os = "macos")]
+            {
+                use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial};
+                let _ = apply_vibrancy(&win, NSVisualEffectMaterial::Sidebar, None, None);
+            }
+            #[cfg(target_os = "windows")]
+            { let _ = window_vibrancy::apply_mica(&win, None); }
+            tauri::async_runtime::spawn(app.clone().scheduler());
+            tauri::async_runtime::spawn(app.clone().worker(a.handle().clone()));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            overview, list_tasks, save_task, set_enabled, delete_item, list_projects, save_project,
+            list_pending, decide, list_runs, run_steps, run_now, stop, set_paused, set_root, list_accounts, save_account, delete_account
+        ])
+        .build(tauri::generate_context!())
+        .expect("启动失败")
+        .run(|h, e| {
+            // 退出百器时，把正在跑的 Claude 整组结束，免得它在后台继续干活
+            if let tauri::RunEvent::Exit = e {
+                if let Some(pid) = h.state::<App>().inner.lock().unwrap().pid {
+                    #[cfg(unix)]
+                    unsafe { libc::killpg(pid as i32, libc::SIGKILL); }
+                    #[cfg(windows)]
+                    { let _ = std::process::Command::new("taskkill").args(["/T", "/F", "/PID", &pid.to_string()]).status(); }
+                }
+            }
+        });
+}
