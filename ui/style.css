@@ -152,7 +152,8 @@ input:focus-visible+.switch{outline:2px solid var(--accent);outline-offset:2px}
 .step.tool .body{color:var(--text-2)}
 .step.tool .body b{color:var(--text);font-weight:600}
 .step.diff .add{color:var(--ok)} .step.diff .del{color:var(--bad)}
-.step.done .body{color:var(--ok);font-weight:600;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-size:13px}
+.step.done .body{color:var(--text);font-weight:400;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-size:13px;line-height:1.7;background:color-mix(in srgb,var(--ok) 6%,transparent);border:1px solid color-mix(in srgb,var(--ok) 22%,transparent);border-radius:8px;padding:12px 16px;margin-right:8px}
+.step.done .k{color:var(--ok)}
 .step.live .k{color:var(--run)}
 .caret{display:inline-block;width:7px;height:13px;background:var(--run);vertical-align:-2px;animation:blink 1s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
@@ -227,3 +228,10 @@ input,textarea{-webkit-user-select:text;-webkit-user-select:text;user-select:tex
 @keyframes spin{to{transform:rotate(360deg)}}
 .step .body>p:first-child{margin-top:0}.step .body p{margin:0 0 4px}.step .body ul,.step .body ol{margin:2px 0 4px;padding-left:18px}
 .detail-body>*{flex-shrink:0}
+.step .body h1,.step .body h2,.step .body h3,.step .body h4{font-size:13px;font-weight:600;margin:12px 0 4px;line-height:1.5}
+.step .body h1:first-child,.step .body h2:first-child,.step .body h3:first-child{margin-top:0}
+.step.done .body h1:first-child{font-size:14px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid color-mix(in srgb,var(--ok) 22%,transparent)}
+.step .body strong{font-weight:600}
+.step .body a,.doc a{color:var(--accent);text-decoration:none}
+.step .body ul ul,.step .body ol ul{margin:2px 0 2px;color:var(--text-2)}
+.step .body li{margin:1px 0}
