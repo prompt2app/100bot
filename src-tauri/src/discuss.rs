@@ -20,7 +20,7 @@ pub async fn discuss(root: PathBuf, kind: String, file: String, msg: String, cla
 
     let exe = std::env::current_exe().unwrap_or_default();
     let settings = serde_json::json!({"hooks": {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
-        "hooks": [{"type": "command", "command": format!("'{}' --guard", exe.display())}]}]}});
+        "hooks": [{"type": "command", "command": format!("\"{}\" --guard", exe.display())}]}]}});
     let settings_path = root.join(".taskbot/settings.json");
     let _ = std::fs::write(&settings_path, settings.to_string());
     let what = if kind == "confirm" { "待确认单（一件还没开工、等人拍板的事）" } else { "验收单（一件已经做完、等人验收的事）" };
@@ -55,18 +55,25 @@ pub async fn discuss(root: PathBuf, kind: String, file: String, msg: String, cla
 {ctx}{acc_prompt}", acc_prompt = acc.prompt);
 
     let mut cmd = tokio::process::Command::new(&claude);
-    cmd.arg("-p").arg(&prompt)
+    // 提示词从 stdin 传（Windows 命令行长度限制、claude.cmd 不接多行参数）
+    cmd.arg("-p")
         .args(["--output-format", "json", "--permission-mode", "bypassPermissions", "--settings"])
         .arg(&settings_path)
         .current_dir(&root)
-        .stdin(std::process::Stdio::null())
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
+    crate::run::no_window(&mut cmd);
     for (k, _) in std::env::vars() {
         if k.starts_with("CLAUDECODE") || k.starts_with("CLAUDE_CODE_") { cmd.env_remove(k); }
     }
     cmd.env("PATH", &path_env);
     cmd.envs(acc.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    let out = tokio::time::timeout(std::time::Duration::from_secs(3600), cmd.output()).await
+    let mut child = cmd.spawn().map_err(|e| format!("启动 Claude Code 失败：{e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        use tokio::io::AsyncWriteExt;
+        let _ = stdin.write_all(prompt.as_bytes()).await;
+    }
+    let out = tokio::time::timeout(std::time::Duration::from_secs(3600), child.wait_with_output()).await
         .map_err(|_| "AI 60 分钟没做完，先停了".to_string())?
         .map_err(|e| format!("启动 Claude Code 失败：{e}"))?;
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();

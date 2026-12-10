@@ -2,6 +2,7 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const T = window.__TAURI__;
+const IS_WIN = /Windows/i.test(navigator.userAgent);
 const call = (cmd, args) => T.core.invoke(cmd, args);
 
 const S = { deciding: new Set(),
@@ -255,11 +256,11 @@ function renderDetailInner() {
     const where = (a) => a.kind === "apikey" ? a.fields.var : a.kind === "ssh" ? `${a.fields.user || ""}@${a.fields.host || ""}${a.fields.port ? ":" + a.fields.port : ""}` : a.kind === "custom" ? "多个变量" : a.fields.url;
     body = `<div class="doc" style="max-width:860px"><h2>设置</h2>
       <div class="form" style="margin-top:18px">
-        <label>工作区</label><div class="val"><span>${esc(ov.root)}</span><button class="btn" data-act="pickroot">更换…</button><button class="btn" data-open="${esc(ov.root)}">在访达中打开</button></div>
+        <label>工作区</label><div class="val"><span>${esc(ov.root)}</span><button class="btn" data-act="pickroot">更换…</button><button class="btn" data-open="${esc(ov.root)}">${IS_WIN ? "在资源管理器中打开" : "在访达中打开"}</button></div>
         <label>Claude Code</label><div class="val">${ov.claude ? `${esc(ov.claude)} <span class="ok-text">✓ 已找到</span>` : `<span style="color:var(--bad)">没找到 claude 命令，请先安装 Claude Code</span>`}</div>
       </div>
       <h3>账号（可选，所有任务通用）</h3>
-      <p class="hint">本机已经配好的 git、svn、ssh 不用填。需要时在这里加：密码、令牌加密存在系统钥匙串，界面上不显示；运行时自动交给 AI，日志里显示为 ***。</p>
+      <p class="hint">本机已经配好的 git、svn、ssh 不用填。需要时在这里加：密码、令牌加密存在${IS_WIN ? "Windows 凭据管理器" : "系统钥匙串"}，界面上不显示；运行时自动交给 AI，日志里显示为 ***。</p>
       ${S.accounts.length ? `<table class="table"><tr><th>名字 / 用途</th><th>类型</th><th>地址 / 变量名</th><th></th></tr>
         ${S.accounts.map((a) => `<tr><td>${esc(a.name)}${a.purpose ? `<div class="hint">${esc(a.purpose)}</div>` : ""}</td><td><span class="pill">${KIND[a.kind] || a.kind}</span></td>
           <td class="hint">${esc(where(a) || "")}${a.has_secret ? "" : ' <span style="color:var(--warn)">（没填密码）</span>'}</td>

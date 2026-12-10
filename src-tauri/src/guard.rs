@@ -4,10 +4,13 @@ use serde_json::Value;
 use std::io::Read;
 
 const PROTECTED: &[&str] = &[".github/", ".p12", ".pem", ".keystore", ".jks", ".mobileprovision", ".env"];
-const WRITE_HINTS: &[&str] = &[">", "rm ", "mv ", "cp ", "sed -i", "tee ", "git checkout --", "git restore", "chmod ", "truncate ", "unlink "];
+const WRITE_HINTS: &[&str] = &[">", "rm ", "mv ", "cp ", "sed -i", "tee ", "git checkout --", "git restore", "chmod ", "truncate ", "unlink ",
+    // Windows / PowerShell
+    "del ", "erase ", "copy ", "move ", "rd ", "rmdir ", "Remove-Item", "Set-Content", "Add-Content", "Out-File", "Copy-Item", "Move-Item", "New-Item"];
 
 pub fn check(tool: &str, input: &Value) -> Result<(), String> {
-    let hit = |s: &str| PROTECTED.iter().find(|p| s.contains(*p)).copied();
+    // Windows 路径用反斜杠，统一成 / 再比
+    let hit = |s: &str| { let s = s.replace('\\', "/"); PROTECTED.iter().find(|p| s.contains(*p)).copied() };
     match tool {
         "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
             let path = input.get("file_path").or_else(|| input.get("notebook_path")).and_then(|v| v.as_str()).unwrap_or("");
@@ -16,7 +19,8 @@ pub fn check(tool: &str, input: &Value) -> Result<(), String> {
             }
         }
         "Bash" => {
-            let cmd = input.get("command").and_then(|v| v.as_str()).unwrap_or("");
+            let cmd = input.get("command").and_then(|v| v.as_str()).unwrap_or("").replace('\\', "/");
+            let cmd = cmd.as_str();
             if WRITE_HINTS.iter().any(|w| cmd.contains(w)) {
                 if let Some(p) = PROTECTED.iter().find(|p| cmd.contains(p.trim_end_matches('/'))) {
                     return Err(format!("100bot：这条命令会写受保护路径（{p}），已拦下。请停下，在原平台说明需要人工处理。"));
@@ -52,6 +56,10 @@ mod tests {
         assert!(check("Write", &json!({"file_path": "a/certs/dev.p12"})).is_err());
         assert!(check("Bash", &json!({"command": "cd .github && echo x > a.yml"})).is_err());
         assert!(check("Bash", &json!({"command": "rm .env"})).is_err());
+        // Windows
+        assert!(check("Edit", &json!({"file_path": "C:\\w\\ppdesk\\.github\\workflows\\release.yml"})).is_err());
+        assert!(check("Bash", &json!({"command": "Remove-Item C:\\w\\.env"})).is_err());
+        assert!(check("Bash", &json!({"command": "del .github\\workflows\\a.yml"})).is_err());
     }
     #[test]
     fn allows() {

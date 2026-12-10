@@ -292,7 +292,7 @@ impl App {
         use std::process::Stdio;
         let exe = std::env::current_exe().unwrap_or_default();
         let settings = serde_json::json!({"hooks": {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
-            "hooks": [{"type": "command", "command": format!("'{}' --guard", exe.display())}]}]}});
+            "hooks": [{"type": "command", "command": format!("\"{}\" --guard", exe.display())}]}]}});
         let settings_path = root.join(".taskbot/settings.json");
         let _ = std::fs::write(&settings_path, settings.to_string());
         let tmp = root.join(".taskbot/tmp");
@@ -303,12 +303,14 @@ impl App {
         let mut log = match std::fs::File::create(log_path) { Ok(f) => f, Err(e) => return ("failed".into(), format!("写日志失败：{e}")) };
 
         let mut cmd = tokio::process::Command::new(claude);
-        cmd.arg("-p").arg(&prompt)
+        // 提示词从 stdin 传：Windows 上命令行有长度限制，claude.cmd 也接不了多行参数
+        cmd.arg("-p")
             .args(["--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", "--settings"])
             .arg(&settings_path)
             .current_dir(root)
-            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
             .kill_on_drop(true);
+        no_window(&mut cmd);
         for (k, _) in std::env::vars() {
             if k.starts_with("CLAUDECODE") || k.starts_with("CLAUDE_CODE_") { cmd.env_remove(k); }
         }
@@ -317,6 +319,11 @@ impl App {
         #[cfg(unix)]
         cmd.process_group(0);
         let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => return ("failed".into(), format!("启动 Claude Code 失败：{e}")) };
+        if let Some(mut stdin) = child.stdin.take() {
+            use tokio::io::AsyncWriteExt;
+            let _ = stdin.write_all(prompt.as_bytes()).await;
+            drop(stdin); // 关掉 stdin，Claude 才知道提示词写完了
+        }
         let pid = child.id();
         self.inner.lock().unwrap().pid = pid;
         self.push_step(id, Step { t: now_hms(), kind: "say".into(), text: format!("开始运行「{}」", t.name) }, &mut log);
@@ -386,13 +393,22 @@ async fn kill_tree(pid: Option<u32>) {
     }
     #[cfg(windows)]
     {
-        let _ = tokio::process::Command::new("taskkill").args(["/T", "/F", "/PID", &pid.to_string()]).status().await;
+        let mut k = tokio::process::Command::new("taskkill");
+        k.args(["/T", "/F", "/PID", &pid.to_string()]);
+        no_window(&mut k);
+        let _ = k.status().await;
     }
+}
+
+/// Windows 上从界面程序启动命令行程序时不弹黑色控制台窗口
+pub fn no_window(_cmd: &mut tokio::process::Command) {
+    #[cfg(windows)]
+    _cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
 }
 
 pub fn find_claude(path_env: &str) -> Option<PathBuf> {
     let home = dirs::home_dir().unwrap_or_default();
-    let names: &[&str] = if cfg!(windows) { &["claude.cmd", "claude.exe"] } else { &["claude"] };
+    let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
     for dir in std::env::split_paths(path_env).chain([home.join(".local/bin"), home.join(".claude/local")]) {
         for n in names {
             let p = dir.join(n);
