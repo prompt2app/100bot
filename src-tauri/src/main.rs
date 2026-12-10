@@ -226,7 +226,7 @@ fn main() {
     }
     let settings: Settings = std::fs::read_to_string(App::settings_path()).ok()
         .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    let root = settings.root.unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join("TaskBot"));
+    let root = settings.root.unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join(".100work"));
     let _ = ws::ensure(&root);
     let path_env = run::login_path();
     let mut runs = App::load_runs(&root);
