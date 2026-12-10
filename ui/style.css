@@ -44,7 +44,8 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;cursor:default;user-select:none}
 button,input,textarea{font:inherit;color:inherit}
-.app{display:grid;grid-template-columns:224px 320px 1fr;height:100vh}
+.app{display:grid;grid-template-columns:224px 320px 1fr;grid-template-rows:minmax(0,1fr);height:100vh}
+.app>*{min-height:0}
 .app.wide{grid-template-columns:224px 1fr}
 .app.wide .list{display:none}
 .app.wide .detail{border-left:1px solid var(--sep)}
