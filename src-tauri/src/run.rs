@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::Notify;
 
@@ -35,6 +36,8 @@ pub struct Run {
 pub struct Settings {
     pub root: Option<PathBuf>,
     pub paused: bool,
+    #[serde(default)]
+    pub accept: bool,
 }
 
 pub struct Inner {
@@ -59,13 +62,13 @@ pub struct App {
 pub static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub const RULES: &str = r#"你是「100bot（百工）」按定时启动的 Claude Code，在工作区根目录运行，旁边没有人看着。
-你要自己发现新任务、自己分析验证、自己写代码测试、自己发布上线；人只做两件事：批量确认复杂的任务、验收做完的任务。
+你要自己发现新任务、自己分析验证、自己写代码测试、自己发布上线；{people}
 过程中的说明、评论、报告一律用中文。
 
 怎么分流每一件新任务：
 A. 描述不明确、缺信息：直接在原平台回复对方，请他补充（环境、版本、复现步骤、截图等）。不用告诉人。
 B. 不合理、不打算做：在原平台礼貌说明原因。
-C. bug 能重现、或者是清楚的小需求：直接做——修改、测试、按项目说明发布上线；发布后在原平台回复处理情况并结束它（GitHub issue 关闭、TB 任务改为「已解决」），然后写验收单（见下）。没能发布的先不结束，回复说明原因。
+C. bug 能重现、或者是清楚的小需求：直接做——修改、测试、按项目说明发布上线；{done_rule}没能发布的先不结束，回复说明原因。
 {mode_rule}
 
 规则：
@@ -90,26 +93,43 @@ C. bug 能重现、或者是清楚的小需求：直接做——修改、测试�
 - 正文用大白话，短段落和列表，每条一句话；不要堆文件路径、函数名、命令、提交号。
 - 文件、函数、命令、提交号、测试明细这些技术内容，全部放到最后的「## 技术细节」小节（界面上默认折叠）。
 
-验收单（C 类做完后）：
-- 写 验收/待验收/{task_id}-<来源和编号>.md（同名已存在就在后面加 -2、-3），格式同上，正文依次写：改了什么（大白话）、发布了没有/版本号、怎么测试验收（一步一步），最后「## 技术细节」。
-
+{accept_rules}
 每次运行先处理人的决定：
 - 确认/已确认/ 里「任务: {task_id}」（旧单子写的是「任务: {task}」，同样算）且没有「已处理」的：「结果: 同意做」就按 C 去做（备注里有要求照做）；「结果: 不做」就在原平台回复对方原因。处理后在文件头加「已处理: <时间>」。
-- 验收/已验收/ 里「任务: {task_id}」（或旧的「任务: {task}」）且没有「已处理」的：「结果: 通过」就收尾（确认 issue 已关闭、TB 已是已解决）；「结果: 不通过」就重新打开（issue reopen、TB 改回修复中），按「备注」继续修、测、发布，发布后再回复并结束，再写一份新验收单。处理后在文件头加「已处理: <时间>」。
-
+{accept_decisions}
 处理报告：
 - 这次运行只要处理了任何事，就按任务里写的通知方式（例如 100mail 发邮件）发一份处理报告，分四类列出：已回复请补充、已说明不做、已修复发布（版本号、怎么验收）、等待确认。没有新事情就不发。
 - 发邮件时标题以「【100Bot】」开头，例如「【100Bot】处理TB-p2a任务 处理报告 2026-12-10」。
 - 最后输出同样的报告（Markdown，没有新事情就一句「没有新任务」），会显示在 100bot 里。
 "#;
 
+/// 是否在 100bot 里人工验收（设置里的开关）；关着时 AI 不写验收单，人在原平台（TB、GitHub）验收
+pub static ACCEPT: AtomicBool = AtomicBool::new(false);
+
 pub fn build_prompt(root: &Path, task: &Task) -> String {
+    build_prompt_with(root, task, ACCEPT.load(Ordering::Relaxed))
+}
+
+pub fn build_prompt_with(root: &Path, task: &Task, accept: bool) -> String {
     let mode_rule = if task.mode == "auto" {
         "D. 【本任务是全自动模式】复杂、改动大的也直接做，不写待确认：动手前备份改动的文件，能拆成小步就拆，测试充分、通过才发布；做完照常写验收单，在验收单里把风险和怎么回滚写清楚。实在缺信息做不了的，按 A 去问。"
     } else {
         "D. 【本任务是「敏感的需人工确认」模式】只有敏感的事先不动手、写到 确认/待确认/ 等人确认（见下）：会删除或改坏用户数据、涉及计费 / 支付 / 余额、涉及安全 / 权限 / 登录、对外不可撤回的操作（群发通知、删库、强推覆盖历史等）、大改架构或破坏兼容。其他的（包括改动稍大但不敏感的）按 C 直接做。"
     };
-    let mut s = RULES.replace("{mode_rule}", mode_rule).replace("{task_id}", &task.id).replace("{task}", &task.name);
+    let (people, done_rule, accept_rules, accept_decisions) = if accept {
+        ("人只做两件事：批量确认复杂的任务、在 100bot 里验收做完的任务。",
+         "发布后在原平台回复处理情况并结束它（GitHub issue 关闭、TB 任务改为「已解决」），然后写验收单（见下）。",
+         "验收单（C 类做完后）：\n- 写 验收/待验收/{task_id}-<来源和编号>.md（同名已存在就在后面加 -2、-3），格式同上，正文依次写：改了什么（大白话）、发布了没有/版本号、怎么测试验收（一步一步），最后「## 技术细节」。\n",
+         "- 验收/已验收/ 里「任务: {task_id}」（或旧的「任务: {task}」）且没有「已处理」的：「结果: 通过」就收尾（确认 issue 已关闭、TB 已是已解决）；「结果: 不通过」就重新打开（issue reopen、TB 改回修复中），按「备注」继续修、测、发布，发布后再回复并结束，再写一份新验收单。处理后在文件头加「已处理: <时间>」。\n")
+    } else {
+        ("人只做两件事：批量确认复杂的任务；在原平台上测试验收做完的任务（没问题就关闭，有问题会重新打开或改回待处理，并留言说哪里不对）。",
+         "发布后在原平台回复改了什么、哪个版本、怎么测试验收（一步一步），再把状态改成已完成（TB 任务改为「已解决」，由人测试后关闭；GitHub issue 直接关闭）。不写验收单（任务内容里让写验收单的也不写），人在原平台验收。",
+         "",
+         "- 原平台上被人重新打开、或改回待处理 / 修复中并留言说哪里不对的：按留言继续修、测、发布，再回复并改回已完成。\n")
+    };
+    let mode_rule = if accept { mode_rule.to_string() } else { mode_rule.replace("做完照常写验收单，在验收单里把风险和怎么回滚写清楚", "做完在原平台回复和处理报告里把风险和怎么回滚写清楚") };
+    let mut s = RULES.replace("{people}", people).replace("{done_rule}", done_rule).replace("{accept_rules}", accept_rules).replace("{accept_decisions}", accept_decisions)
+        .replace("{mode_rule}", &mode_rule).replace("{task_id}", &task.id).replace("{task}", &task.name);
     let projects = ws::load_projects(root);
     let chosen: Vec<_> = projects.iter().filter(|p| task.projects.is_empty() || task.projects.contains(&p.id) || task.projects.contains(&p.name)).collect();
     if !chosen.is_empty() {
@@ -179,7 +199,7 @@ impl App {
 
     pub fn save_settings(&self) {
         let g = self.inner.lock().unwrap();
-        let s = Settings { root: Some(g.root.clone()), paused: g.paused };
+        let s = Settings { root: Some(g.root.clone()), paused: g.paused, accept: ACCEPT.load(Ordering::Relaxed) };
         let p = Self::settings_path();
         let _ = std::fs::create_dir_all(p.parent().unwrap());
         let _ = std::fs::write(p, serde_json::to_string_pretty(&s).unwrap());

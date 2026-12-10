@@ -22,6 +22,7 @@ type R<T> = Result<T, String>;
 struct Overview {
     root: String,
     paused: bool,
+    accept_on: bool,
     claude: Option<String>,
     current: Option<Run>,
     queue: Vec<String>,
@@ -54,6 +55,7 @@ fn overview(app: State<App>) -> Overview {
     Overview {
         root: g.root.display().to_string(),
         paused: g.paused,
+        accept_on: run::ACCEPT.load(std::sync::atomic::Ordering::Relaxed),
         claude: g.claude.as_ref().map(|p| p.display().to_string()),
         current: g.current.and_then(|id| g.runs.iter().find(|r| r.id == id).cloned()),
         queue: {
@@ -170,6 +172,12 @@ fn stop(app: State<App>) {
 }
 
 #[tauri::command]
+fn set_accept(app: State<App>, on: bool) {
+    run::ACCEPT.store(on, std::sync::atomic::Ordering::Relaxed);
+    app.save_settings();
+}
+
+#[tauri::command]
 fn set_paused(app: State<App>, paused: bool) {
     app.inner.lock().unwrap().paused = paused;
     app.save_settings();
@@ -269,6 +277,7 @@ fn main() {
     let mut runs = App::load_runs(&root);
     fill_task_ids(&root, &mut runs);
     for r in runs.iter_mut().filter(|r| r.status == "running") { r.status = "stopped".into(); r.summary = "100bot 退出时中断了这次运行，下次定时会重新处理".into(); }
+    run::ACCEPT.store(settings.accept, std::sync::atomic::Ordering::Relaxed);
     let app = App {
         inner: Arc::new(Mutex::new(Inner {
             claude: run::find_claude(&path_env),
@@ -320,7 +329,7 @@ fn main() {
             discuss,
             open_path,
             overview, list_tasks, save_task, set_enabled, delete_item, list_projects, save_project,
-            list_pending, decide, list_runs, run_steps, run_now, stop, set_paused, set_root, list_accounts, save_account, delete_account
+            list_pending, decide, list_runs, run_steps, run_now, stop, set_paused, set_accept, set_root, list_accounts, save_account, delete_account
         ])
         .build(tauri::generate_context!())
         .expect("启动失败")

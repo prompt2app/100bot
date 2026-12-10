@@ -115,14 +115,15 @@ function renderNav() {
   $("#nav").innerHTML = `
     <div class="nav-group">
       ${item("confirm", "◇", "待确认", S.pendingAll.confirm.length, true)}
-      ${item("accept", "◉", "待验收", S.pendingAll.accept.length, true)}
+      ${ov.accept_on || S.pendingAll.accept.length ? item("accept", "◉", "待验收", S.pendingAll.accept.length, true) : ""}
       ${item("running", "▶", "正在运行", (ov.current ? 1 : 0) + (ov.queue?.length || 0))}
       ${item("recent", "☰", "运行记录", 0)}
     </div>
     <div class="nav-group"><h6>任务</h6>${tasks}
       <div class="nav-item" tabindex="0" data-act="newtask"><span class="ico">＋</span><span class="name" style="color:var(--text-2)">新任务</span></div></div>
-    <div class="nav-group"><h6>工作区</h6>${item("project", "▤", "项目", 0)}${item("settings", "⚙", "设置", 0)}${item("trash", "⌫", "回收站", 0)}</div>`;
+    <div class="nav-group"><h6>工作区</h6>${item("project", "▤", "项目", 0)}${item("trash", "⌫", "回收站", 0)}</div>`;
   $("#auto").checked = !ov.paused;
+  $("#brand").classList.toggle("on", S.view === "settings");
   $("#autoSub").textContent = ov.paused ? "已暂停，正在跑的会跑完" : "按各任务的定时执行";
 }
 
@@ -258,6 +259,8 @@ function renderDetailInner() {
       <div class="form" style="margin-top:18px">
         <label>工作区</label><div class="val"><span>${esc(ov.root)}</span><button class="btn" data-act="pickroot">更换…</button><button class="btn" data-open="${esc(ov.root)}">${IS_WIN ? "在资源管理器中打开" : "在访达中打开"}</button></div>
         <label>Claude Code</label><div class="val">${ov.claude ? `${esc(ov.claude)} <span class="ok-text">✓ 已找到</span>` : `<span style="color:var(--bad)">没找到 claude 命令，请先安装 Claude Code</span>`}</div>
+        <label>人工验收</label><div class="val"><label class="switch-row" style="padding:0"><input type="checkbox" id="acceptOn" ${ov.accept_on ? "checked" : ""}><i class="switch"></i></label>
+          <span class="hint">${ov.accept_on ? "开：AI 发布后写验收单，你在左侧「待验收」里点通过 / 不通过。" : "关：在原平台验收。AI 发布后把状态改成已完成（TB「已解决」、GitHub 关闭 issue），你测试后关闭；有问题就重新打开并留言，AI 接着改。"}</span></div>
       </div>
       <h3>账号（可选，所有任务通用）</h3>
       <p class="hint">本机已经配好的 git、svn、ssh 不用填。需要时在这里加：密码、令牌加密存在${IS_WIN ? "Windows 凭据管理器" : "系统钥匙串"}，界面上不显示；运行时自动交给 AI，日志里显示为 ***。</p>
@@ -303,7 +306,7 @@ function editTask(t) {
       <label>模式</label><div class="val">${modeSeg("tk-mode", t.mode)}<span class="hint">${MODE_HINT}</span></div>
       <label>相关项目</label><div class="val" style="flex-wrap:wrap">${projects}<span class="hint">不选 = 全部</span></div>
     </div>
-    <div class="tip"><b>任务内容也是一段提示词。</b>写清楚去哪里找新任务、做完怎么发布、报告发给谁。AI 会自己分流：不明确的直接回复对方补充；能重现的 bug 和清楚的需求直接做完上线，交到「待验收」；复杂、可能影响现有结构的先放「待确认」，等你确认了再做。</div>
+    <div class="tip"><b>任务内容也是一段提示词。</b>写清楚去哪里找新任务、做完怎么发布、报告发给谁。AI 会自己分流：不明确的直接回复对方补充；能重现的 bug 和清楚的需求直接做完上线，${S.ov?.accept_on ? "交到「待验收」" : "在原平台改成已完成，等人测试关闭"}；复杂、可能影响现有结构的先放「待确认」，等你确认了再做。</div>
     <textarea id="tk-body" class="editor">${esc(t.body)}</textarea>
     <p style="margin-top:12px"><button class="btn primary" data-act="savetask">保存</button> <button class="btn danger" data-act="deltask" style="margin-left:6px">删除任务</button></p></div>`;
 }
@@ -439,7 +442,7 @@ document.addEventListener("click", async (e) => {
     }
     if ((x = el("[data-dec]"))) {
       const d = x.dataset.dec, note = $("#note")?.value || "";
-      if (d === "不通过" && !note.trim()) { $("#note").focus(); return toast("写一句哪里不对，AI 才知道怎么改"); }
+      if (d === "不通过" && !note.trim()) { const n = $("#note"); n.classList.add("need"); n.placeholder = "先写一句哪里不对，再点「不通过」"; n.focus(); n.addEventListener("input", () => n.classList.remove("need"), { once: true }); return toast("写一句哪里不对，AI 才知道怎么改"); }
       const files = S.checked.size ? [...S.checked] : [S.sel || S.pending[0]?.file];
       // 先在界面上立刻拿掉，再后台记录；焦点还在输入框时 render 会跳过，所以先 blur
       document.activeElement?.blur?.(); if ($("#note")) $("#note").value = "";
@@ -496,6 +499,7 @@ document.addEventListener("click", async (e) => {
   } catch (err) { fail(err); }
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[tabindex]")) e.target.click(); if (e.key === "Escape") closeSheet(); });
+document.addEventListener("change", async (e) => { if (e.target.id !== "acceptOn") return; await call("set_accept", { on: e.target.checked }); toast(e.target.checked ? "已打开人工验收" : "已关闭人工验收，改在原平台验收"); await refresh(); renderDetail(); });
 $("#auto").addEventListener("change", async (e) => { await call("set_paused", { paused: !e.target.checked }); toast(e.target.checked ? "自动运行已打开" : "自动运行已暂停"); refresh(); });
 
 go("confirm");
@@ -588,3 +592,22 @@ document.addEventListener("click", async (e) => {
   if (x) acctSheet(S.accounts.find((a) => a.name === x.dataset.acct));
   if (d && confirm(`删除账号「${d.dataset.delacct}」？`)) { await call("delete_account", { name: d.dataset.delacct }).catch(fail); S.accounts = await call("list_accounts"); renderDetail(); toast("已删除"); }
 });
+
+// 新版本提醒：启动 10 秒后、之后每 12 小时读一次官网的 latest.json（固定地址，不带任何用户信息），有新版就在左下角提示，点了打开下载页
+const UPDATE_URL = "https://prompt2app.dev/apps/100bot/latest.json";
+const newer = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+async function checkUpdate() {
+  try {
+    const cur = await T.app.getVersion();
+    const l = await (await fetch(UPDATE_URL, { cache: "no-store" })).json();
+    const el = $("#upd");
+    if (!l.version || !newer(l.version, cur)) { el.hidden = true; return; }
+    const notes = (l.notes?.zh || []).slice(0, 5);
+    el.innerHTML = `<b>有新版本 ${esc(l.version)}</b><small>当前 ${esc(cur)} · 点这里下载</small>`;
+    el.title = notes.length ? "更新内容：\n- " + notes.join("\n- ") : "";
+    el.dataset.open = l.page?.zh || "https://prompt2app.dev/apps/100bot/";
+    el.hidden = false;
+  } catch (_) { /* 没网或官网打不开就下次再查 */ }
+}
+setTimeout(checkUpdate, 10000);
+setInterval(checkUpdate, 12 * 3600 * 1000);

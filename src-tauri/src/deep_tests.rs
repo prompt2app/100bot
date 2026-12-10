@@ -235,6 +235,13 @@ fn prompt_mode_and_projects() {
     t.projects = vec![];
     let all = run::build_prompt(&r, &t);
     assert!(all.contains("一的说明") && all.contains("二的说明"), "不选 = 全部");
+    // 人工验收开关：关着不写验收单、到原平台验收；开着照旧写 验收/待验收
+    let off = run::build_prompt_with(&r, &t, false);
+    assert!(!off.contains("验收/待验收") && !off.contains("验收/已验收") && off.contains("不写验收单") && off.contains("原平台"));
+    assert!(!off.contains("在验收单里把风险"), "全自动模式的回滚说明不该写进验收单");
+    let on = run::build_prompt_with(&r, &t, true);
+    assert!(on.contains("验收/待验收/") && on.contains("验收/已验收/") && on.contains(&format!("验收/待验收/{}-", t.id)) && on.contains("在验收单里把风险"));
+    for x in [&off, &on] { for ph in ["{people}", "{done_rule}", "{accept_rules}", "{accept_decisions}", "{task"] { assert!(!x.contains(ph), "占位符没替换完 {ph}"); } }
 }
 
 #[test]
