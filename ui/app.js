@@ -137,14 +137,14 @@ function renderDetail() {
       S.sel = p.file;
       const n = S.checked.size;
       actions = p.link ? `<button class="btn" data-open="${esc(p.link)}">打开原始链接</button>` : "";
-      body = `<article class="doc"><h2>${esc(p.title)}</h2>
-        <div class="meta"><span>来自「${esc(p.task)}」</span><span>${timeOf(new Date(p.modified * 1000).toISOString())} ${v === "accept" ? "提交验收" : "等你确认"}</span></div>
-        ${md(p.body)}</article>
-        <div class="decide">
+      body = `<div class="decide">
           <span class="hint">${n > 1 ? `对勾选的 ${n} 条：` : ""}</span>
           ${p.options.map((o, i) => `<button class="btn ${i === 0 ? "primary" : o.includes("不") ? "danger" : ""}" data-dec="${esc(o)}">${esc(o)}</button>`).join("")}
           <input id="note" placeholder="${v === "accept" ? "不通过时写清楚哪里不对，AI 会照着改" : "补充要求或不做的原因（可不填）"}">
-        </div>`;
+        </div>
+        <article class="doc"><h2>${esc(p.title)}</h2>
+        <div class="meta"><span>来自「${esc(p.task)}」</span><span>${timeOf(new Date(p.modified * 1000).toISOString())} ${v === "accept" ? "提交验收" : "等你确认"}</span></div>
+        ${md(p.body)}</article>`;
     } else body = `<div class="empty" style="margin-top:80px">${v === "accept" ? "都验收完了。" : "没有要确认的。"}</div>`;
   } else if (v.startsWith("task:") || ((v === "running" || v === "recent") && S.runId)) {
     const t = task();

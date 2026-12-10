@@ -128,7 +128,7 @@ input:focus-visible+.switch{outline:2px solid var(--accent);outline-offset:2px}
 .doc ul{padding-left:18px;margin:0}
 .doc code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12px;background:var(--code);padding:1px 5px;border-radius:4px}
 
-.decide{position:sticky;bottom:0;background:color-mix(in srgb,var(--content) 92%,transparent);backdrop-filter:blur(12px);border-top:1px solid var(--sep);padding:12px 28px;display:flex;gap:8px;align-items:center}
+.decide{position:sticky;top:0;z-index:2;background:color-mix(in srgb,var(--content) 92%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--sep);padding:12px 28px;display:flex;gap:8px;align-items:center}
 .decide input{flex:1;height:26px;border-radius:6px;border:1px solid var(--sep);background:var(--field);padding:0 9px;outline:none}
 .decide input:focus{border-color:var(--accent)}
 
