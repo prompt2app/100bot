@@ -188,7 +188,7 @@ function renderDetail() {
   }
   $("#detailActions").innerHTML = actions;
   $("#detailBody").innerHTML = body;
-  if (S.view.startsWith("task:") && S.tab === "runs") { const tr = $(".transcript"); if (tr && S.follow) tr.scrollIntoView({ block: "end" }); }
+  if (S.view.startsWith("task:") && S.tab === "runs") { const b = $(".detail-body"); if (b && S.follow) b.scrollTop = b.scrollHeight; }
 }
 
 function transcript(t) {
