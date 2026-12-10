@@ -122,6 +122,7 @@ function renderList() {
     html = S.runs.map((r) => runRow(r, false)).join("") || `<div class="empty">还没有运行过。<br>点右上角「立即执行」试一次。</div>`;
   } else if (v === "project") {
     title = "项目";
+    if (!S.sel && S.projects.length) S.sel = S.projects[0].name; // 默认打开第一个，直接就能改
     html = S.projects.map((p) => `<div class="row ${S.sel === p.name ? "on" : ""}" tabindex="0" data-sel="${esc(p.name)}">
         <span class="lead"><span class="ico" style="color:var(--text-3)">▤</span></span><span class="t">${esc(p.name)}</span><span></span>
         <span class="s">${esc(p.body.split("\n")[0])}</span></div>`).join("") +
