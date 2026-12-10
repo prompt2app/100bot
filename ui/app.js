@@ -50,6 +50,8 @@ function render() {
   if (S.dirty) return; // 正在编辑时不刷新右侧，免得冲掉输入
   const fx = document.activeElement;
   if (fx && fx.closest && fx.closest("#detailBody") && /INPUT|TEXTAREA/.test(fx.tagName)) return; // 正在打字
+  const sel = window.getSelection && window.getSelection();
+  if (sel && !sel.isCollapsed && sel.anchorNode && $("#detailBody")?.contains(sel.anchorNode)) return; // 正在选中文字，别冲掉
   if (($("#note") && $("#note").value) || ($("#ask") && $("#ask").value)) return; // 输了一半
   renderList();
   renderDetail();
