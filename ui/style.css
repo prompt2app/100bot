@@ -114,8 +114,8 @@ input:focus-visible+.switch{outline:2px solid var(--accent);outline-offset:2px}
 .btn.primary{background:var(--accent);border-color:transparent;color:var(--accent-ink)}
 .btn.danger{color:var(--bad)}
 .btn:focus-visible,.row:focus-visible,.nav-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.seg{display:inline-flex;border:1px solid var(--sep);border-radius:6px;overflow:hidden}
-.seg button{border:0;background:transparent;height:24px;padding:0 12px}
+.seg{display:inline-flex;flex-shrink:0;border:1px solid var(--sep);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:transparent;height:24px;padding:0 12px;white-space:nowrap;flex-shrink:0}
 .seg button+button{border-left:1px solid var(--sep)}
 .seg button.on{background:var(--field);font-weight:500}
 

@@ -80,13 +80,13 @@ async function refresh() {
 
 function render() {
   renderNav();
+  renderList(); // 中间列表没有输入框，总是刷新
   if (S.dirty) return; // 正在编辑时不刷新右侧，免得冲掉输入
   const fx = document.activeElement;
   if (fx && fx.closest && fx.closest("#detailBody") && /INPUT|TEXTAREA/.test(fx.tagName)) return; // 正在打字
   const sel = window.getSelection && window.getSelection();
   if (sel && !sel.isCollapsed && sel.anchorNode && $("#detailBody")?.contains(sel.anchorNode)) return; // 正在选中文字，别冲掉
   if (($("#note") && $("#note").value) || ($("#ask") && $("#ask").value)) return; // 输了一半
-  renderList();
   renderDetail();
 }
 
@@ -176,6 +176,8 @@ function renderList() {
   $("#listBody").innerHTML = html;
 }
 
+const modeSeg = (id, m) => `<div class="seg" id="${id}" data-mode="${m}"><button type="button" class="${m === "auto" ? "on" : ""}" data-setmode="auto">全自动</button><button type="button" class="${m !== "auto" ? "on" : ""}" data-setmode="confirm">敏感的需确认</button></div>`;
+const MODE_HINT = "全自动：什么都直接做，不写待确认｜敏感的需确认：删数据、计费、安全权限、对外不可撤回的才等你确认";
 const task = () => S.tasks.find((t) => "task:" + t.id === S.view);
 
 function renderDetail() {
@@ -294,6 +296,7 @@ function editTask(t) {
       <label>ID</label><div class="val"><code class="idtag">${esc(t.id)}</code><span class="hint">固定不变，改名不影响定时、运行记录和待确认单</span></div>
       <label>多久跑一次</label><div class="val"><input id="tk-sched" class="field" style="width:180px" value="${esc(t.schedule)}"><span class="hint" style="${t.schedule_error ? "color:var(--bad)" : ""}">${esc(t.schedule_error || "每 N 分钟 / 每 N 小时 / 每天 09:00 / 工作日 每天 18:30")}</span></div>
       <label>超时</label><div class="val"><input id="tk-timeout" class="field" style="width:80px" value="${t.timeout_min}"> 分钟</div>
+      <label>模式</label><div class="val">${modeSeg("tk-mode", t.mode)}<span class="hint">${MODE_HINT}</span></div>
       <label>相关项目</label><div class="val" style="flex-wrap:wrap">${projects}<span class="hint">不选 = 全部</span></div>
     </div>
     <div class="tip"><b>任务内容也是一段提示词。</b>写清楚去哪里找新任务、做完怎么发布、报告发给谁。AI 会自己分流：不明确的直接回复对方补充；能重现的 bug 和清楚的需求直接做完上线，交到「待验收」；复杂、可能影响现有结构的先放「待确认」，等你确认了再做。</div>
@@ -325,6 +328,7 @@ function openSheet() {
     <div class="form">
       <label>名称</label><div class="val"><input id="nt-name" class="field" placeholder="例如：处理积木报表 issue"></div>
       <label>多久跑一次</label><div class="val"><input id="nt-sched" class="field" style="width:180px" value="每天 09:00"><span class="hint">每 N 分钟 / 每 N 小时 / 每天 09:00</span></div>
+      <label>模式</label><div class="val">${modeSeg("nt-mode", "confirm")}<span class="hint">${MODE_HINT}</span></div>
       <label>相关项目</label><div class="val" style="flex-wrap:wrap">${projects}<span class="hint">不选 = 全部</span></div>
     </div>
     <textarea id="nt-body" class="editor" style="min-height:180px" placeholder="用大白话写：去哪找新任务、做完怎么发布、通知谁。"></textarea>
@@ -415,6 +419,7 @@ document.addEventListener("click", async (e) => {
   const el = (s) => e.target.closest(s);
   let x;
   try {
+    if ((x = el("[data-setmode]"))) { const seg = x.parentElement; seg.dataset.mode = x.dataset.setmode; seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === x)); S.dirty = true; return; }
     if ((x = el("[data-view]"))) return go(x.dataset.view);
     if ((x = el("[data-open]"))) return x.dataset.open.startsWith("http") ? T.opener.openUrl(x.dataset.open) : call("open_path", { path: x.dataset.open });
     if ((x = el("[data-chk]"))) { e.stopPropagation(); x.checked ? S.checked.add(x.dataset.chk) : S.checked.delete(x.dataset.chk); return renderDetail(); }
@@ -428,9 +433,15 @@ document.addEventListener("click", async (e) => {
     if ((x = el("[data-dec]"))) {
       const d = x.dataset.dec, note = $("#note")?.value || "";
       if (d === "不通过" && !note.trim()) { $("#note").focus(); return toast("写一句哪里不对，AI 才知道怎么改"); }
-      const files = S.checked.size ? [...S.checked] : [S.sel];
-      const tasks = await call("decide", { kind: S.view, files, decision: d, note });
-      S.checked.clear(); S.sel = null;
+      const files = S.checked.size ? [...S.checked] : [S.sel || S.pending[0]?.file];
+      // 先在界面上立刻拿掉，再后台记录；焦点还在输入框时 render 会跳过，所以先 blur
+      document.activeElement?.blur?.(); if ($("#note")) $("#note").value = "";
+      S.pending = S.pending.filter((p) => !files.includes(p.file));
+      if (S.pendingAll[S.view]) S.pendingAll[S.view] = S.pendingAll[S.view].filter((p) => !files.includes(p.file));
+      S.checked.clear(); S.sel = null; render();
+      let tasks;
+      try { tasks = await call("decide", { kind: S.view, files, decision: d, note }); }
+      catch (er) { toast(String(er)); return refresh(); }
       toast(`已记录「${d}」${tasks.length ? "，已让「" + tasks.join("、") + "」接着处理" : ""}`);
       return refresh();
     }
@@ -439,7 +450,7 @@ document.addEventListener("click", async (e) => {
     if (a === "newtask") { S.projects = await call("list_projects"); return openSheet(); }
     if (a === "sheet-cancel") return closeSheet();
     if (a === "sheet-create") {
-      const tk = { name: $("#nt-name").value.trim(), schedule: $("#nt-sched").value.trim(), enabled: true, timeout_min: 60,
+      const tk = { name: $("#nt-name").value.trim(), schedule: $("#nt-sched").value.trim(), enabled: true, timeout_min: 60, mode: $("#nt-mode").dataset.mode,
         projects: [...document.querySelectorAll("input[name=np]:checked")].map((i) => i.value), body: $("#nt-body").value };
       let nid; try { nid = await call("save_task", { task: { ...tk, id: "" } }); } catch (err) { $("#nt-err").textContent = err; return; }
       closeSheet(); await go("task:" + nid); S.tab = "edit"; renderDetail(); return toast(`已创建「${tk.name}」`);
@@ -449,7 +460,7 @@ document.addEventListener("click", async (e) => {
     if (a === "toggle") { await call("set_enabled", { id: t.id, enabled: !t.enabled }); toast(t.enabled ? "已暂停此任务" : "已恢复"); return refresh(); }
     if (a === "savetask") {
       const tk = { name: $("#tk-name").value.trim(), schedule: $("#tk-sched").value.trim(), enabled: t.enabled,
-        timeout_min: Number($("#tk-timeout").value) || 60,
+        timeout_min: Number($("#tk-timeout").value) || 60, mode: $("#tk-mode").dataset.mode,
         projects: [...document.querySelectorAll("input[name=tp]:checked")].map((i) => i.value), body: $("#tk-body").value };
       await call("save_task", { task: { ...tk, id: t.id } }); S.dirty = false; toast("已保存"); return refresh();
     }

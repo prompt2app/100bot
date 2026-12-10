@@ -23,8 +23,13 @@ pub struct Task {
     pub enabled: bool,
     pub projects: Vec<String>,
     pub timeout_min: u64,
+    /// auto = 全自动（不写待确认）；confirm = 敏感的需人工确认（默认）
+    #[serde(default = "default_mode")]
+    pub mode: String,
     pub body: String,
 }
+
+fn default_mode() -> String { "confirm".into() }
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Project {
@@ -136,6 +141,7 @@ pub fn parse_task(name: &str, content: &str) -> Task {
         enabled: get(&kv, "开启").map(|v| v != "false" && v != "否").unwrap_or(true),
         projects: get(&kv, "相关项目").map(parse_list).unwrap_or_default(),
         timeout_min,
+        mode: if get(&kv, "模式").map(|v| v.contains("全自动")).unwrap_or(false) { "auto".into() } else { "confirm".into() },
         body,
     }
 }
@@ -168,6 +174,7 @@ fn write_task(path: &Path, t: &Task) -> Result<(), String> {
         ("开启".to_string(), t.enabled.to_string()),
         ("相关项目".to_string(), list_text(&t.projects)),
         ("超时".to_string(), format!("{} 分钟", t.timeout_min)),
+        ("模式".to_string(), if t.mode == "auto" { "全自动".into() } else { "敏感需确认".into() }),
     ];
     fs::write(path, join_front(&kv, &t.body)).map_err(|e| e.to_string())
 }

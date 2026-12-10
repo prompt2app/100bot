@@ -131,7 +131,7 @@ fn list_pending(app: State<App>, kind: String) -> Vec<Pending> {
 }
 
 #[tauri::command]
-fn decide(app: State<App>, kind: String, files: Vec<String>, decision: String, note: String) -> R<Vec<String>> {
+async fn decide(app: State<'_, App>, kind: String, files: Vec<String>, decision: String, note: String) -> R<Vec<String>> {
     let root = root(&app);
     let mut tasks = vec![];
     for f in files {
