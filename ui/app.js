@@ -151,6 +151,19 @@ function renderList() {
 const task = () => S.tasks.find((t) => "task:" + t.name === S.view);
 
 function renderDetail() {
+  // 每 2 秒刷新会重画右边；同一页面内保住滚动位置（含编辑框内部滚动）
+  const key = `${S.view}|${S.sel}|${S.tab}|${S.runId}`;
+  const box = $("#detailBody");
+  const keep = box && box.dataset.key === key ? { top: box.scrollTop, ta: [...box.querySelectorAll("textarea[id]")].map((t) => [t.id, t.scrollTop]) } : null;
+  renderDetailInner();
+  if (box) box.dataset.key = key;
+  if (keep) {
+    if (!(S.view.startsWith("task:") && S.tab === "runs" && S.follow)) box.scrollTop = keep.top;
+    keep.ta.forEach(([id, top]) => { const t = document.getElementById(id); if (t) t.scrollTop = top; });
+  }
+}
+
+function renderDetailInner() {
   const v = S.view;
   let actions = "", body = "";
   if (v === "accept" || v === "confirm") {
