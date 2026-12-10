@@ -285,7 +285,7 @@ document.addEventListener("click", async (e) => {
   let x;
   try {
     if ((x = el("[data-view]"))) return go(x.dataset.view);
-    if ((x = el("[data-open]"))) return T.opener.openUrl ? (x.dataset.open.startsWith("http") ? T.opener.openUrl(x.dataset.open) : T.opener.openPath(x.dataset.open)) : null;
+    if ((x = el("[data-open]"))) return x.dataset.open.startsWith("http") ? T.opener.openUrl(x.dataset.open) : call("open_path", { path: x.dataset.open });
     if ((x = el("[data-chk]"))) { e.stopPropagation(); x.checked ? S.checked.add(x.dataset.chk) : S.checked.delete(x.dataset.chk); return renderDetail(); }
     if ((x = el("[data-run]"))) return openRun(x.dataset.run);
     if ((x = el("[data-sel]"))) { S.sel = x.dataset.sel; S.dirty = false; renderList(); return renderDetail(); }

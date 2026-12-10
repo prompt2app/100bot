@@ -195,6 +195,17 @@ fn delete_account(name: String) -> R<()> {
     acct::delete(&name)
 }
 
+#[tauri::command]
+fn open_path(path: String) -> R<()> {
+    #[cfg(target_os = "macos")]
+    let mut c = std::process::Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut c = std::process::Command::new("explorer");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut c = std::process::Command::new("xdg-open");
+    c.arg(&path).spawn().map(|_| ()).map_err(|e| format!("打不开：{e}"))
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(|s| s.as_str()) {
@@ -255,6 +266,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            open_path,
             overview, list_tasks, save_task, set_enabled, delete_item, list_projects, save_project,
             list_pending, decide, list_runs, run_steps, run_now, stop, set_paused, set_root, list_accounts, save_account, delete_account
         ])
