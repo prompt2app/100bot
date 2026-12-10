@@ -226,7 +226,7 @@ fn main() {
     }
     let settings: Settings = std::fs::read_to_string(App::settings_path()).ok()
         .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    let root = settings.root.unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join(".100work"));
+    let root = settings.root.unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join(".100bot"));
     let _ = ws::ensure(&root);
     let path_env = run::login_path();
     let mut runs = App::load_runs(&root);
@@ -250,7 +250,7 @@ fn main() {
             use tauri::menu::{Menu, PredefinedMenuItem as P, Submenu};
             Menu::with_items(h, &[
                 &Submenu::with_items(h, "百工", true, &[
-                    &P::about(h, Some("关于百工"), Some(tauri::menu::AboutMetadata { name: Some("百工 100work".into()), comments: Some("自动写代码机器人".into()), ..Default::default() }))?, &P::separator(h)?,
+                    &P::about(h, Some("关于百工"), Some(tauri::menu::AboutMetadata { name: Some("百工 100bot".into()), comments: Some("自动写代码机器人".into()), ..Default::default() }))?, &P::separator(h)?,
                     &P::hide(h, Some("隐藏百工"))?, &P::hide_others(h, Some("隐藏其他"))?, &P::show_all(h, Some("全部显示"))?,
                     &P::separator(h)?, &P::quit(h, Some("退出百工"))?,
                 ])?,
