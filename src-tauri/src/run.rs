@@ -18,6 +18,9 @@ pub struct Step {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Run {
     pub id: u64,
+    /// 任务 ID（关联用）；task 是显示用的名字
+    #[serde(default)]
+    pub task_id: String,
     pub task: String,
     pub start: String,
     pub end: Option<String>,
@@ -70,9 +73,9 @@ D. 复杂、改动大、可能破坏现有结构或兼容性的：先不动手�
 5. 做过的事要能在原平台看出来（回复、评论、标签），下次运行据此判断是否已处理，不要重复处理。
 
 待确认（D 类）：
-- 每件写一个文件 确认/待确认/{task}-<来源和编号>.md，同名已在 确认/待确认/ 或 确认/已确认/ 里就不要重复写。格式：
+- 每件写一个文件 确认/待确认/{task_id}-<来源和编号>.md（文件名用任务 ID，改名不影响），同名已在 确认/待确认/ 或 确认/已确认/ 里就不要重复写。格式：
 ---
-任务: {task}
+任务: {task_id}
 标题: 一句话说明要做什么
 链接: 原始地址（没有就不写这行）
 ---
@@ -84,11 +87,11 @@ D. 复杂、改动大、可能破坏现有结构或兼容性的：先不动手�
 - 文件、函数、命令、提交号、测试明细这些技术内容，全部放到最后的「## 技术细节」小节（界面上默认折叠）。
 
 验收单（C 类做完后）：
-- 写 验收/待验收/{task}-<来源和编号>.md（同名已存在就在后面加 -2、-3），格式同上，正文依次写：改了什么（大白话）、发布了没有/版本号、怎么测试验收（一步一步），最后「## 技术细节」。
+- 写 验收/待验收/{task_id}-<来源和编号>.md（同名已存在就在后面加 -2、-3），格式同上，正文依次写：改了什么（大白话）、发布了没有/版本号、怎么测试验收（一步一步），最后「## 技术细节」。
 
 每次运行先处理人的决定：
-- 确认/已确认/ 里「任务: {task}」且没有「已处理」的：「结果: 同意做」就按 C 去做（备注里有要求照做）；「结果: 不做」就在原平台回复对方原因。处理后在文件头加「已处理: <时间>」。
-- 验收/已验收/ 里「任务: {task}」且没有「已处理」的：「结果: 通过」就收尾（确认 issue 已关闭、TB 已是已解决）；「结果: 不通过」就重新打开（issue reopen、TB 改回修复中），按「备注」继续修、测、发布，发布后再回复并结束，再写一份新验收单。处理后在文件头加「已处理: <时间>」。
+- 确认/已确认/ 里「任务: {task_id}」（旧单子写的是「任务: {task}」，同样算）且没有「已处理」的：「结果: 同意做」就按 C 去做（备注里有要求照做）；「结果: 不做」就在原平台回复对方原因。处理后在文件头加「已处理: <时间>」。
+- 验收/已验收/ 里「任务: {task_id}」（或旧的「任务: {task}」）且没有「已处理」的：「结果: 通过」就收尾（确认 issue 已关闭、TB 已是已解决）；「结果: 不通过」就重新打开（issue reopen、TB 改回修复中），按「备注」继续修、测、发布，发布后再回复并结束，再写一份新验收单。处理后在文件头加「已处理: <时间>」。
 
 处理报告：
 - 这次运行只要处理了任何事，就按任务里写的通知方式（例如 100mail 发邮件）发一份处理报告，分四类列出：已回复请补充、已说明不做、已修复发布（版本号、怎么验收）、等待确认。没有新事情就不发。
@@ -97,9 +100,9 @@ D. 复杂、改动大、可能破坏现有结构或兼容性的：先不动手�
 "#;
 
 pub fn build_prompt(root: &Path, task: &Task) -> String {
-    let mut s = RULES.replace("{task}", &task.name);
+    let mut s = RULES.replace("{task_id}", &task.id).replace("{task}", &task.name);
     let projects = ws::load_projects(root);
-    let chosen: Vec<_> = projects.iter().filter(|p| task.projects.is_empty() || task.projects.contains(&p.name)).collect();
+    let chosen: Vec<_> = projects.iter().filter(|p| task.projects.is_empty() || task.projects.contains(&p.id) || task.projects.contains(&p.name)).collect();
     if !chosen.is_empty() {
         s.push_str("\n# 项目说明\n");
         for p in chosen {
@@ -187,19 +190,20 @@ impl App {
         }
     }
 
-    pub fn enqueue(&self, name: &str) -> bool {
+    /// 按任务 ID 排队
+    pub fn enqueue(&self, tid: &str) -> bool {
         let mut g = self.inner.lock().unwrap();
-        let running = g.current.and_then(|id| g.runs.iter().find(|r| r.id == id)).map(|r| r.task == name).unwrap_or(false);
-        if running || g.queue.iter().any(|q| q == name) { return false; }
-        g.queue.push_back(name.to_string());
+        let running = g.current.and_then(|id| g.runs.iter().find(|r| r.id == id)).map(|r| r.task_id == tid).unwrap_or(false);
+        if running || g.queue.iter().any(|q| q == tid) { return false; }
+        g.queue.push_back(tid.to_string());
         drop(g);
         self.wake.notify_one();
         true
     }
 
-    pub fn last_start(&self, task: &str) -> Option<chrono::DateTime<chrono::Local>> {
+    pub fn last_start(&self, tid: &str) -> Option<chrono::DateTime<chrono::Local>> {
         let g = self.inner.lock().unwrap();
-        g.runs.iter().rev().find(|r| r.task == task)
+        g.runs.iter().rev().find(|r| r.task_id == tid)
             .and_then(|r| chrono::DateTime::parse_from_rfc3339(&r.start).ok()).map(|d| d.with_timezone(&chrono::Local))
     }
 
@@ -212,7 +216,7 @@ impl App {
                 for t in ws::load_tasks(&root) {
                     if !t.enabled { continue; }
                     let Ok(s) = crate::sched::parse(&t.schedule) else { continue };
-                    if crate::sched::due(&s, self.last_start(&t.name), now) { self.enqueue(&t.name); }
+                    if crate::sched::due(&s, self.last_start(&t.id), now) { self.enqueue(&t.id); }
                 }
             }
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
@@ -224,21 +228,22 @@ impl App {
         loop {
             let next = self.inner.lock().unwrap().queue.pop_front();
             match next {
-                Some(name) => self.run_one(&name, &handle).await,
+                Some(tid) => self.run_one(&tid, &handle).await,
                 None => self.wake.notified().await,
             }
         }
     }
 
-    async fn run_one(&self, name: &str, handle: &tauri::AppHandle) {
+    async fn run_one(&self, tid: &str, handle: &tauri::AppHandle) {
         let (root, claude, path_env) = { let g = self.inner.lock().unwrap(); (g.root.clone(), g.claude.clone(), g.path_env.clone()) };
-        let task = ws::load_tasks(&root).into_iter().find(|t| t.name == name);
+        let task = ws::load_tasks(&root).into_iter().find(|t| t.id == tid);
+        let name = task.as_ref().map(|t| t.name.clone()).unwrap_or_else(|| tid.to_string());
         let start = chrono::Local::now();
-        let log = root.join(".taskbot/logs").join(format!("{}-{}.jsonl", start.format("%Y%m%d-%H%M%S"), name));
+        let log = root.join(".taskbot/logs").join(format!("{}-{}.jsonl", start.format("%Y%m%d-%H%M%S"), tid));
         let id = {
             let mut g = self.inner.lock().unwrap();
             let id = g.runs.last().map(|r| r.id + 1).unwrap_or(1).max(start.timestamp_millis() as u64);
-            g.runs.push(Run { id, task: name.into(), start: start.to_rfc3339(), end: None, status: "running".into(), summary: String::new(), log: log.to_string_lossy().into(), steps: vec![] });
+            g.runs.push(Run { id, task_id: tid.into(), task: name.clone(), start: start.to_rfc3339(), end: None, status: "running".into(), summary: String::new(), log: log.to_string_lossy().into(), steps: vec![] });
             g.current = Some(id);
             id
         };

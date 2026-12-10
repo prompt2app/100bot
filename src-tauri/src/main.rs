@@ -54,7 +54,10 @@ fn overview(app: State<App>) -> Overview {
         paused: g.paused,
         claude: g.claude.as_ref().map(|p| p.display().to_string()),
         current: g.current.and_then(|id| g.runs.iter().find(|r| r.id == id).cloned()),
-        queue: g.queue.iter().cloned().collect(),
+        queue: {
+            let tasks = ws::load_tasks(&g.root);
+            g.queue.iter().map(|q| tasks.iter().find(|t| &t.id == q).map(|t| t.name.clone()).unwrap_or_else(|| q.clone())).collect()
+        },
         confirm: ws::list_pending(&g.root, "confirm").len(),
         accept: ws::list_pending(&g.root, "accept").len(),
         today_ok: todays.iter().filter(|r| r.status == "ok").count(),
@@ -69,16 +72,16 @@ fn list_tasks(app: State<App>) -> Vec<TaskRow> {
     ws::load_tasks(&root).into_iter().map(|t| {
         let (last, cur, queued, paused) = {
             let g = app.inner.lock().unwrap();
-            let last = g.runs.iter().rev().find(|r| r.task == t.name && r.status != "running").cloned();
-            let cur = g.current.and_then(|id| g.runs.iter().find(|r| r.id == id)).map(|r| r.task == t.name).unwrap_or(false);
-            (last, cur, g.queue.contains(&t.name), g.paused)
+            let last = g.runs.iter().rev().find(|r| r.task_id == t.id && r.status != "running").cloned();
+            let cur = g.current.and_then(|id| g.runs.iter().find(|r| r.id == id)).map(|r| r.task_id == t.id).unwrap_or(false);
+            (last, cur, g.queue.contains(&t.id), g.paused)
         };
         let sched = sched::parse(&t.schedule);
         let state = if cur { "run" } else if queued { "queued" } else if !t.enabled { "off" } else {
             match last.as_ref().map(|r| r.status.as_str()) { Some("ok") => "ok", Some("stopped") => "ok", Some(_) => "bad", None => "new" }
         };
         let next = match (&sched, t.enabled && !paused) {
-            (Ok(s), true) => Some(sched::next(s, app.last_start(&t.name), now).format("%m-%d %H:%M").to_string()),
+            (Ok(s), true) => Some(sched::next(s, app.last_start(&t.id), now).format("%m-%d %H:%M").to_string()),
             _ => None,
         };
         TaskRow {
@@ -93,19 +96,23 @@ fn list_tasks(app: State<App>) -> Vec<TaskRow> {
 }
 
 #[tauri::command]
-fn save_task(app: State<App>, task: Task, old_name: Option<String>) -> R<()> {
+fn save_task(app: State<App>, task: Task) -> R<String> {
     sched::parse(&task.schedule)?;
-    ws::save_task(&root(&app), &task, old_name.as_deref())
+    let id = ws::save_task(&root(&app), &task)?;
+    // 运行记录里显示的名字跟着改
+    let mut g = app.inner.lock().unwrap();
+    for r in g.runs.iter_mut().filter(|r| r.task_id == id) { r.task = task.name.clone(); }
+    Ok(id)
 }
 
 #[tauri::command]
-fn set_enabled(app: State<App>, name: String, enabled: bool) -> R<()> {
-    ws::set_enabled(&root(&app), &name, enabled)
+fn set_enabled(app: State<App>, id: String, enabled: bool) -> R<()> {
+    ws::set_enabled(&root(&app), &id, enabled)
 }
 
 #[tauri::command]
-fn delete_item(app: State<App>, kind: String, name: String) -> R<()> {
-    ws::delete(&root(&app), &kind, &name)
+fn delete_item(app: State<App>, kind: String, id: String) -> R<()> {
+    ws::delete(&root(&app), &kind, &id)
 }
 
 #[tauri::command]
@@ -114,8 +121,8 @@ fn list_projects(app: State<App>) -> Vec<Project> {
 }
 
 #[tauri::command]
-fn save_project(app: State<App>, name: String, body: String, old_name: Option<String>) -> R<()> {
-    ws::save_project(&root(&app), &name, &body, old_name.as_deref())
+fn save_project(app: State<App>, id: Option<String>, name: String, body: String) -> R<String> {
+    ws::save_project(&root(&app), id.as_deref().unwrap_or(""), &name, &body)
 }
 
 #[tauri::command]
@@ -131,15 +138,15 @@ fn decide(app: State<App>, kind: String, files: Vec<String>, decision: String, n
         let t = ws::decide(&root, &kind, &f, &decision, &note)?;
         if !t.is_empty() && !tasks.contains(&t) { tasks.push(t); }
     }
-    let names: Vec<String> = ws::load_tasks(&root).into_iter().map(|t| t.name).collect();
-    for t in &tasks { if names.contains(t) { app.enqueue(t); } }
+    // 单子里写的可能是 ID 也可能是旧名字，都换成 ID 再排队
+    for t in &tasks { if let Some(tk) = ws::find_task(&root, t) { app.enqueue(&tk.id); } }
     Ok(tasks)
 }
 
 #[tauri::command]
 fn list_runs(app: State<App>, task: Option<String>, limit: usize) -> Vec<Run> {
     let g = app.inner.lock().unwrap();
-    g.runs.iter().rev().filter(|r| task.as_ref().map(|t| &r.task == t).unwrap_or(true)).take(limit).cloned().collect()
+    g.runs.iter().rev().filter(|r| task.as_ref().map(|t| &r.task_id == t).unwrap_or(true)).take(limit).cloned().collect()
 }
 
 #[tauri::command]
@@ -151,8 +158,8 @@ fn run_steps(app: State<App>, id: u64, from: usize) -> Vec<Step> {
 }
 
 #[tauri::command]
-fn run_now(app: State<App>, name: String) -> bool {
-    app.enqueue(&name)
+fn run_now(app: State<App>, id: String) -> bool {
+    app.enqueue(&id)
 }
 
 #[tauri::command]
@@ -166,6 +173,19 @@ fn set_paused(app: State<App>, paused: bool) {
     app.save_settings();
 }
 
+/// 旧运行记录只有任务名：按名字补上任务 ID，写回 runs.jsonl（之后改名也对得上）
+fn fill_task_ids(root: &std::path::Path, runs: &mut [Run]) {
+    if runs.iter().all(|r| !r.task_id.is_empty()) { return; }
+    let tasks = ws::load_tasks(root);
+    for r in runs.iter_mut().filter(|r| r.task_id.is_empty()) {
+        if let Some(t) = tasks.iter().find(|t| t.name == r.task) { r.task_id = t.id.clone(); }
+    }
+    let p = root.join(".taskbot/runs.jsonl");
+    let text: String = runs.iter().map(|r| serde_json::to_string(r).unwrap() + "\n").collect();
+    let _ = std::fs::copy(&p, root.join(".taskbot/runs.jsonl.bak"));
+    let _ = std::fs::write(p, text);
+}
+
 #[tauri::command]
 fn set_root(app: State<App>, path: String) -> R<()> {
     let p = PathBuf::from(&path);
@@ -174,6 +194,7 @@ fn set_root(app: State<App>, path: String) -> R<()> {
         let mut g = app.inner.lock().unwrap();
         if g.current.is_some() { return Err("有任务正在运行，停下后再换工作区".into()); }
         g.runs = App::load_runs(&p);
+        fill_task_ids(&p, &mut g.runs);
         g.queue.clear();
         g.root = p;
     }
@@ -212,6 +233,15 @@ fn set_task_order(app: State<App>, names: Vec<String>) -> R<()> {
 }
 
 #[tauri::command]
+fn list_trash(app: State<App>) -> Vec<ws::TrashItem> { ws::list_trash(&root(&app)) }
+
+#[tauri::command]
+fn restore_trash(app: State<App>, id: String) -> R<String> { ws::restore_trash(&root(&app), &id) }
+
+#[tauri::command]
+fn purge_trash(app: State<App>, id: String) -> R<()> { ws::purge_trash(&root(&app), &id) }
+
+#[tauri::command]
 fn open_path(path: String) -> R<()> {
     #[cfg(target_os = "macos")]
     let mut c = std::process::Command::new("open");
@@ -235,6 +265,7 @@ fn main() {
     let _ = ws::ensure(&root);
     let path_env = run::login_path();
     let mut runs = App::load_runs(&root);
+    fill_task_ids(&root, &mut runs);
     for r in runs.iter_mut().filter(|r| r.status == "running") { r.status = "failed".into(); r.summary = "100bot 重启时中断".into(); }
     let app = App {
         inner: Arc::new(Mutex::new(Inner {
@@ -282,6 +313,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            list_trash, restore_trash, purge_trash,
             set_task_order,
             discuss,
             open_path,

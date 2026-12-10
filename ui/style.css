@@ -235,3 +235,6 @@ input,textarea{-webkit-user-select:text;-webkit-user-select:text;user-select:tex
 .step .body a,.doc a{color:var(--accent);text-decoration:none}
 .step .body ul ul,.step .body ol ul{margin:2px 0 2px;color:var(--text-2)}
 .step .body li{margin:1px 0}
+.idtag{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12px;background:var(--code);padding:1px 6px;border-radius:4px;margin-right:8px;-webkit-user-select:text;user-select:text}
+.trash-body{white-space:pre-wrap;font:12.5px/1.65 ui-monospace,"SF Mono",Menlo,monospace;background:var(--code);border-radius:8px;padding:12px 14px;-webkit-user-select:text;user-select:text}
+.side-foot+.brand{border-top:1px solid var(--sep);margin-top:10px;padding-top:12px}

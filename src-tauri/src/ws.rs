@@ -15,6 +15,9 @@ pub fn dirs_of(kind: &str) -> Result<(&'static str, &'static str), String> {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Task {
+    /// 固定的英文 ID（文件头「ID」），改名不变；所有关联都用它
+    #[serde(default)]
+    pub id: String,
     pub name: String,
     pub schedule: String,
     pub enabled: bool,
@@ -25,6 +28,7 @@ pub struct Task {
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Project {
+    pub id: String,
     pub name: String,
     pub body: String,
 }
@@ -32,7 +36,8 @@ pub struct Project {
 #[derive(Serialize, Clone, Debug)]
 pub struct Pending {
     pub file: String,
-    pub task: String,
+    pub task: String,    // 显示用：任务现在的名字
+    pub task_id: String, // 单子里「任务:」对应的任务 ID（找不到为空）
     pub title: String,
     pub link: String,
     pub options: Vec<String>,
@@ -125,6 +130,7 @@ pub fn parse_task(name: &str, content: &str) -> Task {
     let (kv, body) = split_front(content);
     let timeout_min = get(&kv, "超时").and_then(|v| v.trim_end_matches("分钟").trim().parse().ok()).unwrap_or(60);
     Task {
+        id: get(&kv, "ID").unwrap_or("").to_string(),
         name: name.to_string(),
         schedule: get(&kv, "定时").unwrap_or("").to_string(),
         enabled: get(&kv, "开启").map(|v| v != "false" && v != "否").unwrap_or(true),
@@ -146,30 +152,18 @@ pub fn set_order(root: &Path, names: &[String]) -> Result<(), String> {
     fs::write(order_path(root), serde_json::to_string(names).unwrap()).map_err(|e| e.to_string())
 }
 
-pub fn load_tasks(root: &Path) -> Vec<Task> {
-    let order = load_order(root);
-    let mut v: Vec<Task> = md_files(&root.join("任务")).iter()
-        .filter_map(|p| fs::read_to_string(p).ok().map(|c| parse_task(&stem(p), &c)))
-        .collect();
-    // 排过序的在前，新任务按名字排在后面
-    v.sort_by_key(|t| (order.iter().position(|n| n == &t.name).unwrap_or(usize::MAX), t.name.clone()));
-    v
+/// 生成固定 ID：前缀 + 8 位十六进制
+pub fn new_id(prefix: &str) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
+    let x = t ^ (N.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E37_79B9_7F4A_7C15)) ^ (std::process::id() as u64).rotate_left(17);
+    format!("{prefix}{:08x}", (x ^ (x >> 29)) as u32)
 }
 
-pub fn save_task(root: &Path, t: &Task, old_name: Option<&str>) -> Result<(), String> {
-    check_name(&t.name)?;
-    let path = root.join("任务").join(format!("{}.md", t.name));
-    if let Some(old) = old_name {
-        if old != t.name {
-            if path.exists() { return Err("已有同名任务".into()); }
-            let _ = fs::remove_file(root.join("任务").join(format!("{old}.md")));
-            let order: Vec<String> = load_order(root).into_iter().map(|n| if n == old { t.name.clone() } else { n }).collect();
-            let _ = set_order(root, &order);
-        }
-    } else if path.exists() {
-        return Err("已有同名任务".into());
-    }
+fn write_task(path: &Path, t: &Task) -> Result<(), String> {
     let kv = vec![
+        ("ID".to_string(), t.id.clone()),
         ("定时".to_string(), t.schedule.clone()),
         ("开启".to_string(), t.enabled.to_string()),
         ("相关项目".to_string(), list_text(&t.projects)),
@@ -178,44 +172,153 @@ pub fn save_task(root: &Path, t: &Task, old_name: Option<&str>) -> Result<(), St
     fs::write(path, join_front(&kv, &t.body)).map_err(|e| e.to_string())
 }
 
-pub fn set_enabled(root: &Path, name: &str, enabled: bool) -> Result<(), String> {
-    let path = root.join("任务").join(format!("{name}.md"));
-    let c = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let mut t = parse_task(name, &c);
+/// 读全部任务。没有 ID 的自动补上；「相关项目」里写的是项目名字的，自动换成项目 ID（都会写回文件）。
+pub fn load_tasks(root: &Path) -> Vec<Task> {
+    let projects = load_projects(root);
+    let mut v: Vec<Task> = vec![];
+    for p in md_files(&root.join("任务")) {
+        let Ok(c) = fs::read_to_string(&p) else { continue };
+        let mut t = parse_task(&stem(&p), &c);
+        let mut dirty = false;
+        if t.id.is_empty() { t.id = new_id("t-"); dirty = true; }
+        let refs: Vec<String> = t.projects.iter().map(|r| {
+            if projects.iter().any(|x| &x.id == r) { r.clone() }
+            else if let Some(x) = projects.iter().find(|x| &x.name == r) { dirty = true; x.id.clone() }
+            else { r.clone() }
+        }).collect();
+        t.projects = refs;
+        if dirty { let _ = write_task(&p, &t); }
+        v.push(t);
+    }
+    // 显示顺序：order.json 里存的是 ID（旧版存名字，也认）
+    let order = load_order(root);
+    v.sort_by_key(|t| (order.iter().position(|n| n == &t.id || n == &t.name).unwrap_or(usize::MAX), t.name.clone()));
+    v
+}
+
+fn task_path(root: &Path, id: &str) -> Option<PathBuf> {
+    md_files(&root.join("任务")).into_iter().find(|p| fs::read_to_string(p).map(|c| parse_task("", &c).id == id).unwrap_or(false))
+}
+
+pub fn find_task(root: &Path, id_or_name: &str) -> Option<Task> {
+    let all = load_tasks(root);
+    all.iter().find(|t| t.id == id_or_name).or_else(|| all.iter().find(|t| t.name == id_or_name)).cloned()
+}
+
+/// 保存任务（按 ID 找原文件；ID 为空 = 新建）。返回 ID。
+pub fn save_task(root: &Path, t: &Task) -> Result<String, String> {
+    check_name(&t.name)?;
+    let mut t = t.clone();
+    let path = root.join("任务").join(format!("{}.md", t.name));
+    let old = if t.id.is_empty() { None } else { task_path(root, &t.id) };
+    if t.id.is_empty() { t.id = new_id("t-"); }
+    if old.as_ref() != Some(&path) && path.exists() { return Err("已有同名任务".into()); }
+    write_task(&path, &t)?;
+    if let Some(o) = old { if o != path { let _ = fs::remove_file(o); } }
+    Ok(t.id)
+}
+
+pub fn set_enabled(root: &Path, id: &str, enabled: bool) -> Result<(), String> {
+    let mut t = find_task(root, id).ok_or("任务不见了")?;
     t.enabled = enabled;
-    save_task(root, &t, Some(name))
+    save_task(root, &t).map(|_| ())
 }
 
+/// 项目文件：文件头只有「ID」，下面是说明。没有 ID 的自动补上并写回。
 pub fn load_projects(root: &Path) -> Vec<Project> {
-    md_files(&root.join("项目")).iter()
-        .filter_map(|p| fs::read_to_string(p).ok().map(|c| Project { name: stem(p), body: c }))
-        .collect()
+    let mut v = vec![];
+    for p in md_files(&root.join("项目")) {
+        let Ok(c) = fs::read_to_string(&p) else { continue };
+        let (kv, body) = split_front(&c);
+        let (id, body) = match get(&kv, "ID") {
+            Some(id) if !id.is_empty() => (id.to_string(), body),
+            _ => {
+                let id = new_id("p-");
+                let _ = fs::write(&p, join_front(&[("ID".to_string(), id.clone())], &c));
+                (id, c.clone())
+            }
+        };
+        v.push(Project { id, name: stem(&p), body });
+    }
+    v
 }
 
-pub fn save_project(root: &Path, name: &str, body: &str, old_name: Option<&str>) -> Result<(), String> {
+fn project_path(root: &Path, id: &str) -> Option<PathBuf> {
+    md_files(&root.join("项目")).into_iter().find(|p| fs::read_to_string(p).map(|c| get(&split_front(&c).0, "ID") == Some(id)).unwrap_or(false))
+}
+
+/// 保存项目（id 为空 = 新建），返回 ID。改名只是换文件名，任务里按 ID 关联，不受影响。
+pub fn save_project(root: &Path, id: &str, name: &str, body: &str) -> Result<String, String> {
     check_name(name)?;
     let path = root.join("项目").join(format!("{name}.md"));
-    if let Some(old) = old_name {
-        if old != name {
-            if path.exists() { return Err("已有同名项目".into()); }
-            let _ = fs::remove_file(root.join("项目").join(format!("{old}.md")));
-            // 改名后，任务里「相关项目」跟着改
-            for mut t in load_tasks(root) {
-                if t.projects.iter().any(|p| p == old) {
-                    t.projects = t.projects.iter().map(|p| if p == old { name.to_string() } else { p.clone() }).collect();
-                    let n = t.name.clone();
-                    let _ = save_task(root, &t, Some(&n));
-                }
-            }
-        }
-    }
-    fs::write(path, body).map_err(|e| e.to_string())
+    let old = if id.is_empty() { None } else { project_path(root, id) };
+    let id = if id.is_empty() { new_id("p-") } else { id.to_string() };
+    if old.as_ref() != Some(&path) && path.exists() { return Err("已有同名项目".into()); }
+    fs::write(&path, join_front(&[("ID".to_string(), id.clone())], body)).map_err(|e| e.to_string())?;
+    if let Some(o) = old { if o != path { let _ = fs::remove_file(o); } }
+    Ok(id)
 }
 
-pub fn delete(root: &Path, kind: &str, name: &str) -> Result<(), String> {
-    check_name(name)?;
+/// 删除 = 挪进回收站 .taskbot/trash/<任务|项目>/<名字>__<时间>.md，可以恢复。
+pub fn delete(root: &Path, kind: &str, id: &str) -> Result<(), String> {
     let dir = if kind == "task" { "任务" } else { "项目" };
-    fs::remove_file(root.join(dir).join(format!("{name}.md"))).map_err(|e| e.to_string())
+    let src = if kind == "task" { task_path(root, id) } else { project_path(root, id) }.ok_or("找不到这个文件")?;
+    let name = stem(&src);
+    let tdir = root.join(".taskbot/trash").join(dir);
+    fs::create_dir_all(&tdir).map_err(|e| e.to_string())?;
+    let ts = chrono::Local::now().format("%Y%m%d%H%M%S");
+    fs::rename(&src, tdir.join(format!("{name}__{ts}.md"))).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct TrashItem {
+    pub id: String,      // 任务/xxx__时间.md
+    pub kind: String,    // task | project
+    pub name: String,
+    pub deleted: String, // 12/10 09:30
+    pub body: String,
+}
+
+fn trash_path(root: &Path, id: &str) -> Result<std::path::PathBuf, String> {
+    let (dir, file) = id.split_once('/').ok_or("不对")?;
+    if !["任务", "项目"].contains(&dir) || file.contains(['/', '\\']) || file.starts_with('.') { return Err("不对".into()); }
+    Ok(root.join(".taskbot/trash").join(dir).join(file))
+}
+
+pub fn list_trash(root: &Path) -> Vec<TrashItem> {
+    let mut v = vec![];
+    for (dir, kind) in [("任务", "task"), ("项目", "project")] {
+        for p in md_files(&root.join(".taskbot/trash").join(dir)) {
+            let st = stem(&p);
+            let (name, ts) = st.rsplit_once("__").unwrap_or((&st, ""));
+            let deleted = chrono::NaiveDateTime::parse_from_str(ts, "%Y%m%d%H%M%S").map(|t| t.format("%m/%d %H:%M").to_string()).unwrap_or_default();
+            v.push(TrashItem { id: format!("{dir}/{}", p.file_name().unwrap().to_string_lossy()), kind: kind.into(), name: name.into(), deleted, body: fs::read_to_string(&p).unwrap_or_default() });
+        }
+    }
+    v.sort_by(|a, b| b.id.rsplit("__").next().cmp(&a.id.rsplit("__").next()));
+    v
+}
+
+pub fn restore_trash(root: &Path, id: &str) -> Result<String, String> {
+    let src = trash_path(root, id)?;
+    let (dir, _) = id.split_once('/').unwrap();
+    let st = stem(&src);
+    let name = st.rsplit_once("__").map(|x| x.0).unwrap_or(&st).to_string();
+    let dst = root.join(dir).join(format!("{name}.md"));
+    if dst.exists() { return Err(format!("已有同名的「{name}」，先改名或删掉那个再恢复")); }
+    fs::create_dir_all(root.join(dir)).ok();
+    fs::rename(&src, &dst).map_err(|e| e.to_string())?;
+    Ok(name)
+}
+
+/// 彻底删除；id 为空 = 清空回收站
+pub fn purge_trash(root: &Path, id: &str) -> Result<(), String> {
+    if id.is_empty() {
+        let d = root.join(".taskbot/trash");
+        if d.exists() { fs::remove_dir_all(d).map_err(|e| e.to_string())?; }
+        return Ok(());
+    }
+    fs::remove_file(trash_path(root, id)?).map_err(|e| e.to_string())
 }
 
 fn check_name(name: &str) -> Result<(), String> {
@@ -228,6 +331,14 @@ fn check_name(name: &str) -> Result<(), String> {
 pub fn list_pending(root: &Path, kind: &str) -> Vec<Pending> {
     let Ok((pending, _)) = dirs_of(kind) else { return vec![] };
     let default_opts: Vec<String> = if kind == "confirm" { vec!["同意做".into(), "不做".into()] } else { vec!["通过".into(), "不通过".into()] };
+    let tasks = load_tasks(root);
+    let who = |raw: &str| -> (String, String) {
+        // 单子里「任务:」新的写 ID，旧的写名字，都认
+        match tasks.iter().find(|t| t.id == raw).or_else(|| tasks.iter().find(|t| t.name == raw)) {
+            Some(t) => (t.name.clone(), t.id.clone()),
+            None => (raw.to_string(), String::new()),
+        }
+    };
     let mut v: Vec<Pending> = md_files(&root.join(pending)).iter().filter_map(|p| {
         let c = fs::read_to_string(p).ok()?;
         let (kv, body) = split_front(&c);
@@ -235,9 +346,11 @@ pub fn list_pending(root: &Path, kind: &str) -> Vec<Pending> {
             .map(|t| chrono::DateTime::<chrono::Local>::from(t).timestamp()).unwrap_or(0);
         let mut options = get(&kv, "选项").map(parse_list).unwrap_or_default();
         if options.is_empty() { options = default_opts.clone(); }
+        let (task, task_id) = who(get(&kv, "任务").unwrap_or(""));
         Some(Pending {
             file: p.file_name()?.to_string_lossy().to_string(),
-            task: get(&kv, "任务").unwrap_or("").to_string(),
+            task,
+            task_id,
             title: get(&kv, "标题").map(|s| s.to_string()).unwrap_or_else(|| stem(p)),
             link: get(&kv, "链接").unwrap_or("").to_string(),
             options,
@@ -291,5 +404,38 @@ mod tests {
         let (kv, body) = split_front("---\n标题 [坏\n正文");
         assert!(kv.is_empty());
         assert!(body.contains("正文"));
+    }
+}
+
+#[cfg(test)]
+mod id_tests {
+    use super::*;
+    #[test]
+    #[ignore]
+    fn migrate_copy() {
+        let root = std::path::PathBuf::from(std::env::var("MIG_ROOT").unwrap());
+        let ps = load_projects(&root);
+        for p in &ps { println!("P {} {}", p.id, p.name); }
+        let ts = load_tasks(&root);
+        for t in &ts { println!("T {} {} {:?}", t.id, t.name, t.projects); }
+        // 改名测试：任务改名后 ID 不变，按 ID 还能找到
+        let mut t = ts.iter().find(|t| t.name == "处理TB-p2a任务").unwrap().clone();
+        let id = t.id.clone();
+        t.name = "处理TB任务-改名".into();
+        assert_eq!(save_task(&root, &t).unwrap(), id);
+        assert_eq!(find_task(&root, &id).unwrap().name, "处理TB任务-改名");
+        assert!(!root.join("任务/处理TB-p2a任务.md").exists());
+        // 项目改名：任务的相关项目仍指向同一个 ID
+        let p = ps.iter().find(|p| p.name == "Prompt2App平台官网").unwrap();
+        save_project(&root, &p.id, "官网-改名", &p.body).unwrap();
+        let t2 = find_task(&root, &id).unwrap();
+        assert!(t2.projects.contains(&p.id));
+        // 删除进回收站再恢复
+        delete(&root, "task", &id).unwrap();
+        assert!(find_task(&root, &id).is_none());
+        let tr = list_trash(&root);
+        restore_trash(&root, &tr[0].id).unwrap();
+        assert_eq!(find_task(&root, &id).unwrap().name, "处理TB任务-改名");
+        println!("OK");
     }
 }

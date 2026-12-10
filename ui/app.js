@@ -51,6 +51,7 @@ async function refresh() {
       const name = S.view.startsWith("task:") ? S.view.slice(5) : null;
       S.runs = await call("list_runs", { task: name, limit: 100 });
     }
+    if (S.view === "trash") S.trash = await call("list_trash");
     if (S.runId) {
       const more = await call("run_steps", { id: S.runId, from: S.steps.length });
       S.steps.push(...more);
@@ -86,7 +87,7 @@ function renderNav() {
     if (t.state === "bad") return `<span class="st bad">失败</span>`;
     return t.next ? `<span class="count">${esc(t.next.slice(-5))}</span>` : "";
   };
-  const tasks = S.tasks.map((t) => `<div class="nav-item ${S.view === "task:" + t.name ? "on" : ""} ${t.state === "off" ? "dim" : ""}" tabindex="0" data-view="task:${esc(t.name)}"
+  const tasks = S.tasks.map((t) => `<div class="nav-item ${S.view === "task:" + t.id ? "on" : ""} ${t.state === "off" ? "dim" : ""}" tabindex="0" data-view="task:${esc(t.id)}"
     title="${t.state === "off" ? "已暂停" : t.next ? "下次运行 " + esc(t.next) : ""}">
     <span class="ico"><span class="dot ${t.state}"></span></span><span class="name">${esc(t.name)}</span>${tag(t)}</div>`).join("");
   $("#nav").innerHTML = `
@@ -98,7 +99,7 @@ function renderNav() {
     </div>
     <div class="nav-group"><h6>任务</h6>${tasks}
       <div class="nav-item" tabindex="0" data-act="newtask"><span class="ico">＋</span><span class="name" style="color:var(--text-2)">新任务</span></div></div>
-    <div class="nav-group"><h6>工作区</h6>${item("project", "▤", "项目", 0)}${item("settings", "⚙", "设置", 0)}</div>`;
+    <div class="nav-group"><h6>工作区</h6>${item("project", "▤", "项目", 0)}${item("settings", "⚙", "设置", 0)}${item("trash", "⌫", "回收站", 0)}</div>`;
   $("#auto").checked = !ov.paused;
   $("#autoSub").textContent = ov.paused ? "已暂停，正在跑的会跑完" : "按各任务的定时执行";
 }
@@ -136,10 +137,19 @@ function renderList() {
     const t = task();
     title = t ? t.name : "";
     html = S.runs.map((r) => runRow(r, false)).join("") || `<div class="empty">还没有运行过。<br>点右上角「立即执行」试一次。</div>`;
+  } else if (v === "trash") {
+    title = "回收站";
+    const tr = S.trash || [];
+    if (S.sel && !tr.some((x) => x.id === S.sel)) S.sel = null;
+    if (!S.sel && tr.length) S.sel = tr[0].id;
+    html = tr.map((x) => `<div class="row ${S.sel === x.id ? "on" : ""}" tabindex="0" data-sel="${esc(x.id)}">
+        <span class="lead"><span class="ico" style="color:var(--text-3)">${x.kind === "task" ? "●" : "▤"}</span></span><span class="t">${esc(x.name)}</span><span></span>
+        <span class="s">${x.kind === "task" ? "任务" : "项目"} · ${esc(x.deleted)} 删除</span></div>`).join("") ||
+      `<div class="empty">回收站是空的。<br>删除的任务和项目会先放在这里，可以恢复。</div>`;
   } else if (v === "project") {
     title = "项目";
-    if (!S.sel && S.projects.length) S.sel = S.projects[0].name; // 默认打开第一个，直接就能改
-    html = S.projects.map((p) => `<div class="row ${S.sel === p.name ? "on" : ""}" tabindex="0" data-sel="${esc(p.name)}">
+    if (!S.sel && S.projects.length) S.sel = S.projects[0].id; // 默认打开第一个，直接就能改
+    html = S.projects.map((p) => `<div class="row ${S.sel === p.id ? "on" : ""}" tabindex="0" data-sel="${esc(p.id)}">
         <span class="lead"><span class="ico" style="color:var(--text-3)">▤</span></span><span class="t">${esc(p.name)}</span><span></span>
         <span class="s">${esc(p.body.split("\n")[0])}</span></div>`).join("") +
       `<div class="row" tabindex="0" data-act="newproj"><span class="lead">＋</span><span class="t" style="color:var(--text-2);font-weight:400">新项目</span><span></span></div>`;
@@ -148,7 +158,7 @@ function renderList() {
   $("#listBody").innerHTML = html;
 }
 
-const task = () => S.tasks.find((t) => "task:" + t.name === S.view);
+const task = () => S.tasks.find((t) => "task:" + t.id === S.view);
 
 function renderDetail() {
   // 每 2 秒刷新会重画右边；同一页面内保住滚动位置（含编辑框内部滚动）
@@ -187,7 +197,7 @@ function renderDetailInner() {
   } else if (v.startsWith("task:") || ((v === "running" || v === "recent") && S.runId)) {
     const t = task();
     if (t) {
-      const running = S.ov?.current?.task === t.name;
+      const running = S.ov?.current?.task_id === t.id;
       actions = `${running ? `<button class="btn danger" data-act="stop">停止并暂停</button>` : `<button class="btn primary" data-act="runnow">立即执行</button>`}
         <button class="btn" data-act="toggle">${t.enabled ? "暂停此任务" : "恢复此任务"}</button>`;
       const tabs = `<div class="seg" style="margin:16px 28px 4px"><button class="${S.tab === "runs" ? "on" : ""}" data-tab="runs">运行过程</button><button class="${S.tab === "edit" ? "on" : ""}" data-tab="edit">任务内容</button></div>`;
@@ -199,14 +209,22 @@ function renderDetailInner() {
   } else if (v === "running" || v === "recent") {
     body = `<div class="empty" style="margin-top:80px">在左边选一次运行查看过程。</div>`;
   } else if (v === "project") {
-    const p = S.projects.find((x) => x.name === S.sel);
+    const p = S.projects.find((x) => x.id === S.sel);
     if (p || S.sel === "__new") {
       actions = `${p ? `<button class="btn danger" data-act="delproj">删除</button>` : ""} <button class="btn primary" data-act="saveproj">保存</button>`;
-      body = `<div class="doc"><label class="field-label">项目名称</label><input id="pj-name" class="name-input" placeholder="例如：JeecgBoot" value="${esc(p?.name || "")}">
+      body = `<div class="doc"><label class="field-label">项目名称</label><input id="pj-name" class="name-input" placeholder="例如：JeecgBoot" value="${esc(p?.name || "")}">${p ? `<div class="hint" style="margin-top:6px">ID <code class="idtag">${esc(p.id)}</code>　固定不变，改名后任务里的「相关项目」照样对得上</div>` : ""}
         <label class="field-label">说明（提示词）</label>
         <div class="tip"><b>这就是一段提示词。</b>里面写几件事、几个项目都可以，用自然语言描述就行：代码在哪、项目之间什么关系、怎么测试发版部署、哪些文件别动。没有固定格式，每次运行原样交给 AI，细节它会自己去仓库里看。</div>
         <textarea id="pj-body" class="editor" style="min-height:300px" placeholder="例如：github.com/你的组织/你的仓库，本地 ~/Code/你的仓库，后端 mvn、前端 pnpm……">${esc(p?.body || "")}</textarea></div>`;
     } else body = `<div class="empty" style="margin-top:80px">选一个项目，或者新建一个。</div>`;
+  } else if (v === "trash") {
+    const x = (S.trash || []).find((i) => i.id === S.sel);
+    if (x) {
+      actions = `<button class="btn danger" data-act="purge">彻底删除</button> <button class="btn primary" data-act="restore">恢复</button>`;
+      body = `<article class="doc"><h2>${esc(x.name)}</h2><div class="meta"><span>${x.kind === "task" ? "任务" : "项目"}</span><span>${esc(x.deleted)} 删除</span></div>
+        <pre class="trash-body">${esc(x.body)}</pre></article>`;
+    } else body = `<div class="empty" style="margin-top:80px">回收站是空的。</div>`;
+    if ((S.trash || []).length) actions = `<button class="btn" data-act="purgeall">清空回收站</button> ` + actions;
   } else if (v === "settings") {
     const ov = S.ov || {};
     const KIND = { git: "Git", svn: "SVN", ssh: "SSH", apikey: "API Key", custom: "自定义" };
@@ -250,10 +268,11 @@ function transcript(t) {
 }
 
 function editTask(t) {
-  const projects = S.projects.map((p) => `<label class="chk"><input type="checkbox" name="tp" value="${esc(p.name)}" ${t.projects.includes(p.name) ? "checked" : ""}> ${esc(p.name)}</label>`).join("");
+  const projects = S.projects.map((p) => `<label class="chk"><input type="checkbox" name="tp" value="${esc(p.id)}" ${t.projects.includes(p.id) || t.projects.includes(p.name) ? "checked" : ""}> ${esc(p.name)}</label>`).join("");
   return `<div class="doc">
     <div class="form">
       <label>名称</label><div class="val"><input id="tk-name" class="field" value="${esc(t.name)}"></div>
+      <label>ID</label><div class="val"><code class="idtag">${esc(t.id)}</code><span class="hint">固定不变，改名不影响定时、运行记录和待确认单</span></div>
       <label>多久跑一次</label><div class="val"><input id="tk-sched" class="field" style="width:180px" value="${esc(t.schedule)}"><span class="hint" style="${t.schedule_error ? "color:var(--bad)" : ""}">${esc(t.schedule_error || "每 N 分钟 / 每 N 小时 / 每天 09:00 / 工作日 每天 18:30")}</span></div>
       <label>超时</label><div class="val"><input id="tk-timeout" class="field" style="width:80px" value="${t.timeout_min}"> 分钟</div>
       <label>相关项目</label><div class="val" style="flex-wrap:wrap">${projects}<span class="hint">不选 = 全部</span></div>
@@ -276,7 +295,7 @@ const TPL = {
 };
 
 function openSheet() {
-  const projects = S.projects.map((p) => `<label class="chk"><input type="checkbox" name="np" value="${esc(p.name)}"> ${esc(p.name)}</label>`).join("");
+  const projects = S.projects.map((p) => `<label class="chk"><input type="checkbox" name="np" value="${esc(p.id)}"> ${esc(p.name)}</label>`).join("");
   document.body.insertAdjacentHTML("beforeend", `<div class="scrim" id="sheet"><div class="sheet" role="dialog" aria-label="新任务">
     <h2>新任务</h2>
     <div class="tpls" style="grid-template-columns:repeat(3,1fr)">
@@ -358,11 +377,11 @@ document.addEventListener("mousedown", (e) => {
     window.addEventListener("click", (c) => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true });
     it.classList.remove("dragging"); clear(); S.drag = false;
     if (!target || target === it) return;
-    const names = S.tasks.map((t) => t.name);
+    const names = S.tasks.map((t) => t.id);
     const from = it.dataset.view.slice(5), to = target.dataset.view.slice(5);
     names.splice(names.indexOf(from), 1);
     names.splice(names.indexOf(to) + (after ? 1 : 0), 0, from);
-    S.tasks.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
+    S.tasks.sort((a, b) => names.indexOf(a.id) - names.indexOf(b.id));
     renderNav();
     await call("set_task_order", { names }).catch((er) => toast(String(er)));
     refresh();
@@ -400,27 +419,34 @@ document.addEventListener("click", async (e) => {
     if (a === "sheet-create") {
       const tk = { name: $("#nt-name").value.trim(), schedule: $("#nt-sched").value.trim(), enabled: true, timeout_min: 60,
         projects: [...document.querySelectorAll("input[name=np]:checked")].map((i) => i.value), body: $("#nt-body").value };
-      try { await call("save_task", { task: tk, oldName: null }); } catch (err) { $("#nt-err").textContent = err; return; }
-      closeSheet(); await go("task:" + tk.name); S.tab = "edit"; renderDetail(); return toast(`已创建「${tk.name}」`);
+      let nid; try { nid = await call("save_task", { task: { ...tk, id: "" } }); } catch (err) { $("#nt-err").textContent = err; return; }
+      closeSheet(); await go("task:" + nid); S.tab = "edit"; renderDetail(); return toast(`已创建「${tk.name}」`);
     }
-    if (a === "runnow") { const ok = await call("run_now", { name: t.name }); toast(ok ? "已开始，稍等几秒就能看到过程" : "已经在跑或在排队了"); setTimeout(async () => { await refresh(); if (S.runs[0]) openRun(S.runs[0].id); }, 1500); return; }
-    if (a === "stop") { await stopAndPause(t?.name || S.ov?.current?.task); return; }
-    if (a === "toggle") { await call("set_enabled", { name: t.name, enabled: !t.enabled }); toast(t.enabled ? "已暂停此任务" : "已恢复"); return refresh(); }
+    if (a === "runnow") { const ok = await call("run_now", { id: t.id }); toast(ok ? "已开始，稍等几秒就能看到过程" : "已经在跑或在排队了"); setTimeout(async () => { await refresh(); if (S.runs[0]) openRun(S.runs[0].id); }, 1500); return; }
+    if (a === "stop") { await stopAndPause(t?.id || S.ov?.current?.task_id); return; }
+    if (a === "toggle") { await call("set_enabled", { id: t.id, enabled: !t.enabled }); toast(t.enabled ? "已暂停此任务" : "已恢复"); return refresh(); }
     if (a === "savetask") {
       const tk = { name: $("#tk-name").value.trim(), schedule: $("#tk-sched").value.trim(), enabled: t.enabled,
         timeout_min: Number($("#tk-timeout").value) || 60,
         projects: [...document.querySelectorAll("input[name=tp]:checked")].map((i) => i.value), body: $("#tk-body").value };
-      await call("save_task", { task: tk, oldName: t.name }); S.dirty = false; S.view = "task:" + tk.name; toast("已保存"); return refresh();
+      await call("save_task", { task: { ...tk, id: t.id } }); S.dirty = false; toast("已保存"); return refresh();
     }
-    if (a === "deltask") { if (!confirm(`删除任务「${t.name}」？`)) return; await call("delete_item", { kind: "task", name: t.name }); toast("已删除"); return go("confirm"); }
+    if (a === "deltask") { if (!confirm(`删除任务「${t.name}」？可在回收站恢复。`)) return; await call("delete_item", { kind: "task", id: t.id }); toast("已删除，可在回收站恢复"); return go("confirm"); }
     if (a === "ask") return ask();
+    if (a === "restore") {
+      const x = S.trash.find((i) => i.id === S.sel);
+      try { await call("restore_trash", { id: S.sel }); } catch (er) { return toast(String(er)); }
+      toast(`已恢复「${x.name}」`); S.sel = null; S.projects = await call("list_projects"); return refresh();
+    }
+    if (a === "purge") { const x = S.trash.find((i) => i.id === S.sel); if (!confirm(`彻底删除「${x.name}」？删了就找不回来了。`)) return; await call("purge_trash", { id: S.sel }); S.sel = null; toast("已彻底删除"); return refresh(); }
+    if (a === "purgeall") { if (!confirm(`清空回收站（${S.trash.length} 个）？删了就找不回来了。`)) return; await call("purge_trash", { id: "" }); S.sel = null; toast("回收站已清空"); return refresh(); }
     if (a === "newproj") { S.sel = "__new"; S.dirty = false; renderList(); return renderDetail(); }
     if (a === "saveproj") {
       const name = $("#pj-name").value.trim();
-      await call("save_project", { name, body: $("#pj-body").value, oldName: S.sel === "__new" ? null : S.sel });
-      S.dirty = false; S.sel = name; S.projects = await call("list_projects"); toast("已保存"); return render();
+      const pid = await call("save_project", { id: S.sel === "__new" ? null : S.sel, name, body: $("#pj-body").value });
+      S.dirty = false; S.sel = pid; S.projects = await call("list_projects"); toast("已保存"); return render();
     }
-    if (a === "delproj") { if (!confirm(`删除项目「${S.sel}」？`)) return; await call("delete_item", { kind: "project", name: S.sel }); S.sel = null; S.projects = await call("list_projects"); return render(); }
+    if (a === "delproj") { const pn = S.projects.find((x) => x.id === S.sel)?.name; if (!confirm(`删除项目「${pn}」？可在回收站恢复。`)) return; await call("delete_item", { kind: "project", id: S.sel }); toast("已删除，可在回收站恢复"); S.sel = null; S.projects = await call("list_projects"); return render(); }
     if (a === "pickroot") {
       const dir = await T.dialog.open({ directory: true, title: "选择工作区文件夹" });
       if (dir) { await call("set_root", { path: dir }); toast("已切换工作区"); return go("confirm"); }
@@ -443,15 +469,15 @@ document.addEventListener("contextmenu", (e) => {
   const run = e.target.closest("[data-run]");
   let items = [];
   if (nav) {
-    const t = S.tasks.find((x) => "task:" + x.name === nav.dataset.view);
+    const t = S.tasks.find((x) => "task:" + x.id === nav.dataset.view);
     if (!t) return;
-    const running = S.ov?.current?.task === t.name;
+    const running = S.ov?.current?.task_id === t.id;
     items = [
-      running ? ["停止并暂停", () => stopAndPause(t.name)] : ["立即执行", () => call("run_now", { name: t.name }).then((ok) => toast(ok ? "已开始" : "已经在跑或在排队了"))],
-      [t.enabled ? "暂停此任务" : "恢复此任务", () => call("set_enabled", { name: t.name, enabled: !t.enabled }).then(() => { toast(t.enabled ? "已暂停" : "已恢复"); refresh(); })],
-      ["编辑任务内容", async () => { await go("task:" + t.name); S.tab = "edit"; S.projects = await call("list_projects"); renderDetail(); }],
+      running ? ["停止并暂停", () => stopAndPause(t.id)] : ["立即执行", () => call("run_now", { id: t.id }).then((ok) => toast(ok ? "已开始" : "已经在跑或在排队了"))],
+      [t.enabled ? "暂停此任务" : "恢复此任务", () => call("set_enabled", { id: t.id, enabled: !t.enabled }).then(() => { toast(t.enabled ? "已暂停" : "已恢复"); refresh(); })],
+      ["编辑任务内容", async () => { await go("task:" + t.id); S.tab = "edit"; S.projects = await call("list_projects"); renderDetail(); }],
       null,
-      ["删除任务…", async () => { if (confirm(`删除任务「${t.name}」？`)) { await call("delete_item", { kind: "task", name: t.name }); toast("已删除"); go("confirm"); } }, "danger"],
+      ["删除任务…", async () => { if (confirm(`删除任务「${t.name}」？可在回收站恢复。`)) { await call("delete_item", { kind: "task", id: t.id }); toast("已删除，可在回收站恢复"); go("confirm"); } }, "danger"],
     ];
   } else if (run && S.ov?.current?.id === Number(run.dataset.run)) {
     items = [["停止并暂停", () => stopAndPause(S.ov.current.task)]];
@@ -468,7 +494,7 @@ window.addEventListener("blur", closeCtx);
 
 // 停止 = 结束当前这一轮 + 暂停这个任务，免得几秒后又自动开始
 async function stopAndPause(name) {
-  if (name) await call("set_enabled", { name, enabled: false }).catch(() => {});
+  if (name) await call("set_enabled", { id: name, enabled: false }).catch(() => {});
   await call("stop");
   toast("已停止并暂停，要继续点「恢复此任务」");
   refresh();
