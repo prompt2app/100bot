@@ -226,3 +226,4 @@ input,textarea{-webkit-user-select:text;-webkit-user-select:text;user-select:tex
 .spin{display:inline-block;width:10px;height:10px;margin-right:8px;border:2px solid var(--sep);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;vertical-align:-1px}
 @keyframes spin{to{transform:rotate(360deg)}}
 .step .body>p:first-child{margin-top:0}.step .body p{margin:0 0 4px}.step .body ul,.step .body ol{margin:2px 0 4px;padding-left:18px}
+.detail-body>*{flex-shrink:0}
