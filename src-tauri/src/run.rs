@@ -38,6 +38,9 @@ pub struct Settings {
     pub paused: bool,
     #[serde(default)]
     pub accept: bool,
+    /// 界面语言："" = 跟随系统，或 zh / en / ja
+    #[serde(default)]
+    pub lang: String,
 }
 
 pub struct Inner {
@@ -63,7 +66,7 @@ pub static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 
 pub const RULES: &str = r#"你是「100bot（百工）」按定时启动的 Claude Code，在工作区根目录运行，旁边没有人看着。
 你要自己发现新任务、自己分析验证、自己写代码测试、自己发布上线；{people}
-过程中的说明、评论、报告一律用中文。
+{lang_rule}
 
 怎么分流每一件新任务：
 A. 描述不明确、缺信息：直接在原平台回复对方，请他补充（环境、版本、复现步骤、截图等）。不用告诉人。
@@ -129,7 +132,7 @@ pub fn build_prompt_with(root: &Path, task: &Task, accept: bool) -> String {
     };
     let mode_rule = if accept { mode_rule.to_string() } else { mode_rule.replace("做完照常写验收单，在验收单里把风险和怎么回滚写清楚", "做完在原平台回复和处理报告里把风险和怎么回滚写清楚") };
     let mut s = RULES.replace("{people}", people).replace("{done_rule}", done_rule).replace("{accept_rules}", accept_rules).replace("{accept_decisions}", accept_decisions)
-        .replace("{mode_rule}", &mode_rule).replace("{task_id}", &task.id).replace("{task}", &task.name);
+        .replace("{mode_rule}", &mode_rule).replace("{lang_rule}", crate::i18n::ai_output_rule()).replace("{task_id}", &task.id).replace("{task}", &task.name);
     let projects = ws::load_projects(root);
     let chosen: Vec<_> = projects.iter().filter(|p| task.projects.is_empty() || task.projects.contains(&p.id) || task.projects.contains(&p.name)).collect();
     if !chosen.is_empty() {
@@ -199,7 +202,7 @@ impl App {
 
     pub fn save_settings(&self) {
         let g = self.inner.lock().unwrap();
-        let s = Settings { root: Some(g.root.clone()), paused: g.paused, accept: ACCEPT.load(Ordering::Relaxed) };
+        let s = Settings { root: Some(g.root.clone()), paused: g.paused, accept: ACCEPT.load(Ordering::Relaxed), lang: crate::i18n::pref() };
         let p = Self::settings_path();
         let _ = std::fs::create_dir_all(p.parent().unwrap());
         let _ = std::fs::write(p, serde_json::to_string_pretty(&s).unwrap());
@@ -279,8 +282,8 @@ impl App {
             id
         };
         let (status, summary) = match (task, claude) {
-            (None, _) => ("failed".to_string(), "任务文件不见了".to_string()),
-            (_, None) => ("failed".to_string(), "没找到 Claude Code（claude 命令），请在设置里检查".to_string()),
+            (None, _) => ("failed".to_string(), crate::i18n::tr("任务文件不见了")),
+            (_, None) => ("failed".to_string(), crate::i18n::tr("没找到 Claude Code（claude 命令），请在设置里检查")),
             (Some(t), Some(claude)) => self.exec(&root, &t, &claude, &path_env, &log, id).await,
         };
         let finished = {
@@ -296,7 +299,7 @@ impl App {
         Self::append_run(&root, &finished);
         if status != "ok" && status != "stopped" {
             use tauri_plugin_notification::NotificationExt;
-            let label = if status == "timeout" { "超时" } else { "失败" };
+            let label = crate::i18n::tr(if status == "timeout" { "超时" } else { "失败" });
             let _ = handle.notification().builder().title(format!("{name} {label}")).body(short(&summary, 60)).show();
         }
     }
@@ -320,7 +323,7 @@ impl App {
         let acc = crate::acct::env_for_run(&exe, &tmp);
         let secrets = acc.secrets.clone();
         let prompt = format!("{}{}", build_prompt(root, t), acc.prompt);
-        let mut log = match std::fs::File::create(log_path) { Ok(f) => f, Err(e) => return ("failed".into(), format!("写日志失败：{e}")) };
+        let mut log = match std::fs::File::create(log_path) { Ok(f) => f, Err(e) => return ("failed".into(), crate::i18n::trf("写日志失败：{e}", &[("e", &e.to_string())])) };
 
         let mut cmd = tokio::process::Command::new(claude);
         // 提示词从 stdin 传：Windows 上命令行有长度限制，claude.cmd 也接不了多行参数
@@ -338,7 +341,7 @@ impl App {
         cmd.envs(acc.vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
         #[cfg(unix)]
         cmd.process_group(0);
-        let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => return ("failed".into(), format!("启动 Claude Code 失败：{e}")) };
+        let mut child = match cmd.spawn() { Ok(c) => c, Err(e) => return ("failed".into(), crate::i18n::trf("启动 Claude Code 失败：{e}", &[("e", &e.to_string())])) };
         if let Some(mut stdin) = child.stdin.take() {
             use tokio::io::AsyncWriteExt;
             let _ = stdin.write_all(prompt.as_bytes()).await;
@@ -346,7 +349,7 @@ impl App {
         }
         let pid = child.id();
         self.inner.lock().unwrap().pid = pid;
-        self.push_step(id, Step { t: now_hms(), kind: "say".into(), text: format!("开始运行「{}」", t.name) }, &mut log);
+        self.push_step(id, Step { t: now_hms(), kind: "say".into(), text: crate::i18n::trf("开始运行「{name}」", &[("name", &t.name)]) }, &mut log);
 
         let mut out = BufReader::new(child.stdout.take().unwrap()).lines();
         let mut err = BufReader::new(child.stderr.take().unwrap()).lines();
@@ -381,18 +384,18 @@ impl App {
         if ended_by.is_some() { kill_tree(pid).await; }
         let code = child.wait().await.ok().and_then(|s| s.code());
         let (status, summary) = match ended_by {
-            Some("timeout") => ("timeout".to_string(), format!("超过 {} 分钟，已结束", t.timeout_min)),
-            Some(_) => ("stopped".to_string(), "已手动停止".to_string()),
+            Some("timeout") => ("timeout".to_string(), crate::i18n::trf("超过 {n} 分钟，已结束", &[("n", &t.timeout_min.to_string())])),
+            Some(_) => ("stopped".to_string(), crate::i18n::tr("已手动停止")),
             None => match result {
                 Some((text, false)) if code == Some(0) => ("ok".to_string(), text),
                 Some((text, _)) => ("failed".to_string(), text),
                 // 没有退出码 = 被信号结束：退出 100bot 时是我们自己结束的，不算失败
                 None if code.is_none() && QUITTING.load(std::sync::atomic::Ordering::SeqCst) =>
-                    ("stopped".to_string(), "100bot 退出时中断了这次运行，下次定时会重新处理".to_string()),
-                None if code.is_none() => ("failed".to_string(), format!("Claude Code 被结束了（没有退出码，可能是进程被系统或其他程序关掉）{}",
-                    err_tail.iter().cloned().collect::<Vec<_>>().join(" "))),
-                None => ("failed".to_string(), format!("Claude Code 异常退出（退出码 {}）：{}", code.unwrap_or_default(),
-                    err_tail.iter().cloned().collect::<Vec<_>>().join(" "))),
+                    ("stopped".to_string(), crate::i18n::tr("100bot 退出时中断了这次运行，下次定时会重新处理")),
+                None if code.is_none() => ("failed".to_string(), crate::i18n::trf("Claude Code 被结束了（没有退出码，可能是进程被系统或其他程序关掉）{x}",
+                    &[("x", &err_tail.iter().cloned().collect::<Vec<_>>().join(" "))])),
+                None => ("failed".to_string(), crate::i18n::trf("Claude Code 异常退出（退出码 {code}）：{x}",
+                    &[("code", &code.unwrap_or_default().to_string()), ("x", &err_tail.iter().cloned().collect::<Vec<_>>().join(" "))])),
             },
         };
         let summary = crate::acct::redact(&summary, &secrets);

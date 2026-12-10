@@ -36,7 +36,7 @@ fn write(v: &[Account]) -> Result<(), String> {
 }
 
 fn entry(name: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, name).map_err(|e| format!("钥匙串打不开：{e}"))
+    keyring::Entry::new(SERVICE, name).map_err(|e| crate::i18n::trf("钥匙串打不开：{e}", &[("e", &e.to_string())]))
 }
 
 fn secret_of(name: &str) -> Option<String> {
@@ -44,20 +44,20 @@ fn secret_of(name: &str) -> Option<String> {
 }
 
 pub fn save(mut a: Account, old_name: Option<&str>) -> Result<(), String> {
-    if a.name.trim().is_empty() { return Err("名字不能为空".into()); }
-    if !["git", "svn", "ssh", "apikey", "custom"].contains(&a.kind.as_str()) { return Err("类型不对".into()); }
+    if a.name.trim().is_empty() { return Err(crate::i18n::tr("名字不能为空")); }
+    if !["git", "svn", "ssh", "apikey", "custom"].contains(&a.kind.as_str()) { return Err(crate::i18n::tr("类型不对")); }
     let mut all = list();
     let old = old_name.unwrap_or(&a.name).to_string();
     // 新建（没有旧名）或改名时，名字不能和已有账号重复，免得悄悄覆盖掉别的账号和它的密码
-    if (old_name.is_none() || old != a.name) && all.iter().any(|x| x.name == a.name) { return Err("已有同名账号".into()); }
+    if (old_name.is_none() || old != a.name) && all.iter().any(|x| x.name == a.name) { return Err(crate::i18n::tr("已有同名账号")); }
     let prev_secret = secret_of(&old);
     let secret = if a.secret.is_empty() { prev_secret.clone() } else { Some(a.secret.clone()) };
     if a.kind == "apikey" && a.fields.get("var").map(|v| v.trim().is_empty()).unwrap_or(true) {
-        return Err("API Key 要填变量名，例如 GEMINI_API_KEY".into());
+        return Err(crate::i18n::tr("API Key 要填变量名，例如 GEMINI_API_KEY"));
     }
     if old != a.name { if let Ok(e) = entry(&old) { let _ = e.delete_credential(); } }
     match &secret {
-        Some(s) if !s.is_empty() => entry(&a.name)?.set_password(s).map_err(|e| format!("写入钥匙串失败：{e}"))?,
+        Some(s) if !s.is_empty() => entry(&a.name)?.set_password(s).map_err(|e| crate::i18n::trf("写入钥匙串失败：{e}", &[("e", &e.to_string())]))?,
         _ => {}
     }
     a.has_secret = secret.map(|s| !s.is_empty()).unwrap_or(false);

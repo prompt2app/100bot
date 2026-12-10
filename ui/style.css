@@ -181,7 +181,7 @@ input:focus-visible+.switch{outline:2px solid var(--accent);outline-offset:2px}
 @keyframes drop{from{transform:translateY(-24px);opacity:0}}
 @media (prefers-reduced-motion:reduce){.sheet{animation:none}}
 .sheet h2{font-size:15px;margin:0 0 14px}
-.sheet .form{grid-template-columns:90px 1fr;margin:16px 0 12px}
+.sheet .form{grid-template-columns:minmax(90px,max-content) minmax(0,1fr);margin:16px 0 12px}
 .tpls{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .tpl{border:1px solid var(--sep);border-radius:8px;background:var(--content);padding:9px 10px;text-align:left;display:flex;flex-direction:column;gap:2px}
 .tpl span{font-size:11px;color:var(--text-2)}
@@ -261,7 +261,8 @@ input,textarea{-webkit-user-select:text;-webkit-user-select:text;user-select:tex
 .kind-tag.project{background:#efe8fb;color:#6b3fc0}
 @media (prefers-color-scheme:dark){.kind-tag.task{background:#1d3550;color:#8cbcf5}.kind-tag.project{background:#33274a;color:#c3a6f2}}
 /* 窗口窄时：表单提示换到下一行，不挤成竖条、不出横向滚动；左侧导航可滚动，不被底部压住 */
-.form{grid-template-columns:120px minmax(0,1fr)}
+.form{grid-template-columns:minmax(120px,max-content) minmax(0,1fr)}
+.form>label{white-space:nowrap}
 .form .val{flex-wrap:wrap;min-width:0}
 .form .val>.hint,.form .val>small{flex:1 1 220px;min-width:0}
 .idtag{white-space:nowrap}

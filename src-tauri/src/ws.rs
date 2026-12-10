@@ -1,4 +1,5 @@
 //! 工作区：项目/、任务/、验收/ 这些 Markdown 文件的读写。软件不理解内容，只管文件头里的几个设置。
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,7 +11,7 @@ pub const KINDS: &[(&str, &str, &str)] = &[
 ];
 
 pub fn dirs_of(kind: &str) -> Result<(&'static str, &'static str), String> {
-    KINDS.iter().find(|k| k.0 == kind).map(|k| (k.1, k.2)).ok_or_else(|| "类别不对".to_string())
+    KINDS.iter().find(|k| k.0 == kind).map(|k| (k.1, k.2)).ok_or_else(|| tr("类别不对"))
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -113,9 +114,9 @@ pub fn ensure(root: &Path) -> std::io::Result<()> {
         fs::create_dir_all(root.join(a))?;
         fs::create_dir_all(root.join(b))?;
     }
-    let readme = root.join("项目").join("示例项目.md");
+    let readme = root.join("项目").join(format!("{}.md", tr("示例项目")));
     if fs::read_dir(root.join("项目"))?.next().is_none() {
-        fs::write(readme, "这里用自然语言写你的项目：代码在哪（本地路径或 git/svn 地址，没有就 clone）、项目之间什么关系。\n各项目怎么测试、发版看仓库里的 README 和脚本。\n不要改 .github/ 和签名相关的文件。\n")?;
+        fs::write(readme, tr("这里用自然语言写你的项目：代码在哪（本地路径或 git/svn 地址，没有就 clone）、项目之间什么关系。\n各项目怎么测试、发版看仓库里的 README 和脚本。\n不要改 .github/ 和签名相关的文件。\n"))?;
     }
     Ok(())
 }
@@ -219,14 +220,14 @@ pub fn save_task(root: &Path, t: &Task) -> Result<String, String> {
     let path = root.join("任务").join(format!("{}.md", t.name));
     let old = if t.id.is_empty() { None } else { task_path(root, &t.id) };
     if t.id.is_empty() { t.id = new_id("t-"); }
-    if old.as_ref() != Some(&path) && path.exists() { return Err("已有同名任务".into()); }
+    if old.as_ref() != Some(&path) && path.exists() { return Err(tr("已有同名任务")); }
     write_task(&path, &t)?;
     if let Some(o) = old { if o != path { let _ = fs::remove_file(o); } }
     Ok(t.id)
 }
 
 pub fn set_enabled(root: &Path, id: &str, enabled: bool) -> Result<(), String> {
-    let mut t = find_task(root, id).ok_or("任务不见了")?;
+    let mut t = find_task(root, id).ok_or_else(|| tr("任务不见了"))?;
     t.enabled = enabled;
     save_task(root, &t).map(|_| ())
 }
@@ -260,7 +261,7 @@ pub fn save_project(root: &Path, id: &str, name: &str, body: &str) -> Result<Str
     let path = root.join("项目").join(format!("{name}.md"));
     let old = if id.is_empty() { None } else { project_path(root, id) };
     let id = if id.is_empty() { new_id("p-") } else { id.to_string() };
-    if old.as_ref() != Some(&path) && path.exists() { return Err("已有同名项目".into()); }
+    if old.as_ref() != Some(&path) && path.exists() { return Err(tr("已有同名项目")); }
     fs::write(&path, join_front(&[("ID".to_string(), id.clone())], body)).map_err(|e| e.to_string())?;
     if let Some(o) = old { if o != path { let _ = fs::remove_file(o); } }
     Ok(id)
@@ -269,7 +270,7 @@ pub fn save_project(root: &Path, id: &str, name: &str, body: &str) -> Result<Str
 /// 删除 = 挪进回收站 .taskbot/trash/<任务|项目>/<名字>__<时间>.md，可以恢复。
 pub fn delete(root: &Path, kind: &str, id: &str) -> Result<(), String> {
     let dir = if kind == "task" { "任务" } else { "项目" };
-    let src = if kind == "task" { task_path(root, id) } else { project_path(root, id) }.ok_or("找不到这个文件")?;
+    let src = if kind == "task" { task_path(root, id) } else { project_path(root, id) }.ok_or_else(|| tr("找不到这个文件"))?;
     let name = stem(&src);
     let tdir = root.join(".taskbot/trash").join(dir);
     fs::create_dir_all(&tdir).map_err(|e| e.to_string())?;
@@ -312,7 +313,7 @@ pub fn restore_trash(root: &Path, id: &str) -> Result<String, String> {
     let st = stem(&src);
     let name = st.rsplit_once("__").map(|x| x.0).unwrap_or(&st).to_string();
     let dst = root.join(dir).join(format!("{name}.md"));
-    if dst.exists() { return Err(format!("已有同名的「{name}」，先改名或删掉那个再恢复")); }
+    if dst.exists() { return Err(crate::i18n::trf("已有同名的「{name}」，先改名或删掉那个再恢复", &[("name", &name)])); }
     fs::create_dir_all(root.join(dir)).ok();
     fs::rename(&src, &dst).map_err(|e| e.to_string())?;
     Ok(name)
@@ -330,7 +331,7 @@ pub fn purge_trash(root: &Path, id: &str) -> Result<(), String> {
 
 fn check_name(name: &str) -> Result<(), String> {
     if name.trim().is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
-        return Err("名称不能为空，也不能包含 / \\ : 或以 . 开头".into());
+        return Err(tr("名称不能为空，也不能包含 / \\ : 或以 . 开头"));
     }
     Ok(())
 }
@@ -372,7 +373,7 @@ pub fn list_pending(root: &Path, kind: &str) -> Vec<Pending> {
 
 /// 记下人的决定：加到文件头，移到已处理目录，返回这条属于哪个任务。
 pub fn decide(root: &Path, kind: &str, file: &str, decision: &str, note: &str) -> Result<String, String> {
-    if file.contains(['/', '\\']) { return Err("文件名不对".into()); }
+    if file.contains(['/', '\\']) { return Err(tr("文件名不对")); }
     let (pending, done) = dirs_of(kind)?;
     let src = root.join(pending).join(file);
     let c = fs::read_to_string(&src).map_err(|e| e.to_string())?;

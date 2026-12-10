@@ -2,6 +2,7 @@
 mod acct;
 mod discuss;
 mod guard;
+mod i18n;
 mod run;
 mod sched;
 mod ws;
@@ -23,6 +24,9 @@ struct Overview {
     root: String,
     paused: bool,
     accept_on: bool,
+    /// 实际用的界面语言 zh / en / ja；lang_pref 是设置里选的（空 = 跟随系统）
+    lang: String,
+    lang_pref: String,
     claude: Option<String>,
     current: Option<Run>,
     queue: Vec<String>,
@@ -56,6 +60,8 @@ fn overview(app: State<App>) -> Overview {
         root: g.root.display().to_string(),
         paused: g.paused,
         accept_on: run::ACCEPT.load(std::sync::atomic::Ordering::Relaxed),
+        lang: i18n::lang().into(),
+        lang_pref: i18n::pref(),
         claude: g.claude.as_ref().map(|p| p.display().to_string()),
         current: g.current.and_then(|id| g.runs.iter().find(|r| r.id == id).cloned()),
         queue: {
@@ -172,6 +178,35 @@ fn stop(app: State<App>) {
 }
 
 #[tauri::command]
+fn set_lang(app: State<App>, handle: tauri::AppHandle, lang: String) -> R<()> {
+    i18n::set(&lang);
+    app.save_settings();
+    let m = build_menu(&handle).map_err(|e| e.to_string())?;
+    handle.set_menu(m).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn build_menu<R: tauri::Runtime>(h: &tauri::AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
+    use i18n::tr;
+    use tauri::menu::{Menu, PredefinedMenuItem as P, Submenu};
+    let s = |x: &str| tr(x);
+    Menu::with_items(h, &[
+        &Submenu::with_items(h, "100bot", true, &[
+            &P::about(h, Some(&s("关于 100bot")), Some(tauri::menu::AboutMetadata { name: Some("100bot".into()), comments: Some(s("自动写代码机器人")), ..Default::default() }))?, &P::separator(h)?,
+            &P::hide(h, Some(&s("隐藏 100bot")))?, &P::hide_others(h, Some(&s("隐藏其他")))?, &P::show_all(h, Some(&s("全部显示")))?,
+            &P::separator(h)?, &P::quit(h, Some(&s("退出 100bot")))?,
+        ])?,
+        &Submenu::with_items(h, &s("编辑"), true, &[
+            &P::undo(h, Some(&s("撤销")))?, &P::redo(h, Some(&s("重做")))?, &P::separator(h)?,
+            &P::cut(h, Some(&s("剪切")))?, &P::copy(h, Some(&s("复制")))?, &P::paste(h, Some(&s("粘贴")))?, &P::select_all(h, Some(&s("全选")))?,
+        ])?,
+        &Submenu::with_items(h, &s("窗口"), true, &[
+            &P::minimize(h, Some(&s("最小化")))?, &P::maximize(h, Some(&s("缩放")))?, &P::separator(h)?, &P::close_window(h, Some(&s("关闭窗口")))?,
+        ])?,
+    ])
+}
+
+#[tauri::command]
 fn set_accept(app: State<App>, on: bool) {
     run::ACCEPT.store(on, std::sync::atomic::Ordering::Relaxed);
     app.save_settings();
@@ -202,7 +237,7 @@ fn set_root(app: State<App>, path: String) -> R<()> {
     ws::ensure(&p).map_err(|e| e.to_string())?;
     {
         let mut g = app.inner.lock().unwrap();
-        if g.current.is_some() { return Err("有任务正在运行，停下后再换工作区".into()); }
+        if g.current.is_some() { return Err(i18n::tr("有任务正在运行，停下后再换工作区")); }
         g.runs = App::load_runs(&p);
         fill_task_ids(&p, &mut g.runs);
         g.queue.clear();
@@ -233,7 +268,7 @@ async fn discuss(app: State<'_, App>, kind: String, file: String, message: Strin
         let i = app.inner.lock().unwrap();
         (i.root.clone(), i.claude.clone(), i.path_env.clone())
     };
-    let claude = claude.ok_or("没找到 Claude Code")?;
+    let claude = claude.ok_or_else(|| i18n::tr("没找到 Claude Code"))?;
     discuss::discuss(root, kind, file, message, claude, path_env).await
 }
 
@@ -259,7 +294,7 @@ fn open_path(path: String) -> R<()> {
     let mut c = std::process::Command::new("explorer");
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut c = std::process::Command::new("xdg-open");
-    c.arg(&path).spawn().map(|_| ()).map_err(|e| format!("打不开：{e}"))
+    c.arg(&path).spawn().map(|_| ()).map_err(|e| i18n::trf("打不开：{e}", &[("e", &e.to_string())]))
 }
 
 fn main() {
@@ -271,12 +306,13 @@ fn main() {
     }
     let settings: Settings = std::fs::read_to_string(App::settings_path()).ok()
         .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    i18n::set(&settings.lang);
     let root = settings.root.unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join(".100bot"));
     let _ = ws::ensure(&root);
     let path_env = run::login_path();
     let mut runs = App::load_runs(&root);
     fill_task_ids(&root, &mut runs);
-    for r in runs.iter_mut().filter(|r| r.status == "running") { r.status = "stopped".into(); r.summary = "100bot 退出时中断了这次运行，下次定时会重新处理".into(); }
+    for r in runs.iter_mut().filter(|r| r.status == "running") { r.status = "stopped".into(); r.summary = i18n::tr("100bot 退出时中断了这次运行，下次定时会重新处理"); }
     run::ACCEPT.store(settings.accept, std::sync::atomic::Ordering::Relaxed);
     let app = App {
         inner: Arc::new(Mutex::new(Inner {
@@ -293,23 +329,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(app.clone())
-        .menu(|h| {
-            use tauri::menu::{Menu, PredefinedMenuItem as P, Submenu};
-            Menu::with_items(h, &[
-                &Submenu::with_items(h, "100bot", true, &[
-                    &P::about(h, Some("关于 100bot"), Some(tauri::menu::AboutMetadata { name: Some("100bot 百工".into()), comments: Some("自动写代码机器人".into()), ..Default::default() }))?, &P::separator(h)?,
-                    &P::hide(h, Some("隐藏 100bot"))?, &P::hide_others(h, Some("隐藏其他"))?, &P::show_all(h, Some("全部显示"))?,
-                    &P::separator(h)?, &P::quit(h, Some("退出 100bot"))?,
-                ])?,
-                &Submenu::with_items(h, "编辑", true, &[
-                    &P::undo(h, Some("撤销"))?, &P::redo(h, Some("重做"))?, &P::separator(h)?,
-                    &P::cut(h, Some("剪切"))?, &P::copy(h, Some("复制"))?, &P::paste(h, Some("粘贴"))?, &P::select_all(h, Some("全选"))?,
-                ])?,
-                &Submenu::with_items(h, "窗口", true, &[
-                    &P::minimize(h, Some("最小化"))?, &P::maximize(h, Some("缩放"))?, &P::separator(h)?, &P::close_window(h, Some("关闭窗口"))?,
-                ])?,
-            ])
-        })
+        .menu(|h| build_menu(h))
         .setup(move |a| {
             let win = a.get_webview_window("main").unwrap();
             #[cfg(target_os = "macos")]
@@ -329,7 +349,7 @@ fn main() {
             discuss,
             open_path,
             overview, list_tasks, save_task, set_enabled, delete_item, list_projects, save_project,
-            list_pending, decide, list_runs, run_steps, run_now, stop, set_paused, set_accept, set_root, list_accounts, save_account, delete_account
+            list_pending, decide, list_runs, run_steps, run_now, stop, set_paused, set_accept, set_lang, set_root, list_accounts, save_account, delete_account
         ])
         .build(tauri::generate_context!())
         .expect("启动失败")
