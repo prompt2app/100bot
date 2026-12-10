@@ -9,7 +9,7 @@ pub const KINDS: &[(&str, &str, &str)] = &[
     ("accept", "验收/待验收", "验收/已验收"),
 ];
 
-fn dirs_of(kind: &str) -> Result<(&'static str, &'static str), String> {
+pub fn dirs_of(kind: &str) -> Result<(&'static str, &'static str), String> {
     KINDS.iter().find(|k| k.0 == kind).map(|k| (k.1, k.2)).ok_or_else(|| "类别不对".to_string())
 }
 

@@ -48,6 +48,9 @@ async function refresh() {
 function render() {
   renderNav();
   if (S.dirty) return; // 正在编辑时不刷新右侧，免得冲掉输入
+  const fx = document.activeElement;
+  if (fx && fx.closest && fx.closest("#detailBody") && /INPUT|TEXTAREA/.test(fx.tagName)) return; // 正在打字
+  if (($("#note") && $("#note").value) || ($("#ask") && $("#ask").value)) return; // 输了一半
   renderList();
   renderDetail();
 }
@@ -144,7 +147,10 @@ function renderDetail() {
         </div>
         <article class="doc"><h2>${esc(p.title)}</h2>
         <div class="meta"><span>来自「${esc(p.task)}」</span><span>${timeOf(new Date(p.modified * 1000).toISOString())} ${v === "accept" ? "提交验收" : "等你确认"}</span></div>
-        ${md(p.body)}</article>`;
+        ${md(p.body)}</article>
+        <div class="ask">${S.asking === p.file
+          ? `<div class="hint">AI 正在看单子和相关代码，想好会回在上面「讨论」里，方案有变会直接改单子…</div>`
+          : `<textarea id="ask" rows="2" placeholder="有疑问或想改方案，跟 AI 讨论（Enter 发送，Shift+Enter 换行）"></textarea><button class="btn" data-act="ask">发送</button>`}</div>`;
     } else body = `<div class="empty" style="margin-top:80px">${v === "accept" ? "都验收完了。" : "没有要确认的。"}</div>`;
   } else if (v.startsWith("task:") || ((v === "running" || v === "recent") && S.runId)) {
     const t = task();
@@ -278,6 +284,18 @@ async function go(view) {
   }
 }
 
+async function ask() {
+  const t = $("#ask"); const msg = t && t.value.trim(); if (!msg || S.asking) return;
+  const file = S.sel, kind = S.view;
+  S.asking = file; t.value = ""; renderDetail();
+  try { await call("discuss", { kind, file, message: msg }); toast("AI 回复了"); }
+  catch (e) { toast(String(e)); }
+  finally { S.asking = null; await refresh(); const b = $(".detail-body"); if (b) b.scrollTop = b.scrollHeight; }
+}
+document.addEventListener("keydown", (e) => {
+  if (e.target.id === "ask" && e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(); }
+});
+
 document.addEventListener("input", (e) => { if (e.target.closest(".detail") && e.target.id !== "note") S.dirty = true; });
 
 document.addEventListener("click", async (e) => {
@@ -323,6 +341,7 @@ document.addEventListener("click", async (e) => {
       await call("save_task", { task: tk, oldName: t.name }); S.dirty = false; S.view = "task:" + tk.name; toast("已保存"); return refresh();
     }
     if (a === "deltask") { if (!confirm(`删除任务「${t.name}」？`)) return; await call("delete_item", { kind: "task", name: t.name }); toast("已删除"); return go("confirm"); }
+    if (a === "ask") return ask();
     if (a === "newproj") { S.sel = "__new"; S.dirty = false; renderList(); return renderDetail(); }
     if (a === "saveproj") {
       const name = $("#pj-name").value.trim();

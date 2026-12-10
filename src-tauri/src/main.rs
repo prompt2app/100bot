@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod acct;
+mod discuss;
 mod guard;
 mod run;
 mod sched;
@@ -196,6 +197,16 @@ fn delete_account(name: String) -> R<()> {
 }
 
 #[tauri::command]
+async fn discuss(app: State<'_, App>, kind: String, file: String, message: String) -> R<String> {
+    let (root, claude, path_env) = {
+        let i = app.inner.lock().unwrap();
+        (i.root.clone(), i.claude.clone(), i.path_env.clone())
+    };
+    let claude = claude.ok_or("没找到 Claude Code")?;
+    discuss::discuss(root, kind, file, message, claude, path_env).await
+}
+
+#[tauri::command]
 fn open_path(path: String) -> R<()> {
     #[cfg(target_os = "macos")]
     let mut c = std::process::Command::new("open");
@@ -266,6 +277,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            discuss,
             open_path,
             overview, list_tasks, save_task, set_enabled, delete_item, list_projects, save_project,
             list_pending, decide, list_runs, run_steps, run_now, stop, set_paused, set_root, list_accounts, save_account, delete_account
