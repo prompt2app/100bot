@@ -21,10 +21,24 @@ const dur = (r) => {
   return m ? `${m} 分 ${s} 秒` : `${s} 秒`;
 };
 const STATUS = { running: ["run", "处理中"], ok: ["ok", "已完成"], failed: ["bad", "失败"], timeout: ["bad", "超时"], stopped: ["off", "已停止"] };
-const md = (t) => esc(t).replace(/^### (.*)$/gm, "<h3>$1</h3>").replace(/^## (.*)$/gm, "<h3>$1</h3>")
-  .replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
-  .replace(/^- (.*)$/gm, "<li>$1</li>").replace(/(<li>.*<\/li>\n?)+/g, (m) => `<ul>${m}</ul>`)
-  .replace(/\n*(<\/?(ul|li|h3)>)\n*/g, "$1").replace(/\n{2,}/g, "<p></p>").replace(/\n/g, "<br>");
+// Markdown → HTML：用 marked；内容来自 AI 和外部，原始 HTML 一律转义，链接只放行 http(s)
+marked.use({
+  gfm: true, breaks: true,
+  renderer: {
+    html: (t) => esc(t.text || ""),
+    link(t) { const h = /^https?:\/\//.test(t.href) ? t.href : "#"; return `<a href="#" data-open="${esc(h)}">${this.parser.parseInline(t.tokens)}</a>`; },
+    image: (t) => esc(t.text || ""),
+  },
+});
+const md = (t) => {
+  // 「技术细节」小节默认折叠：给人看的是前面的大白话
+  const m = String(t || "").match(/^(#{2,3})\s*技术细节.*$/m);
+  if (!m) return marked.parse(String(t || ""));
+  const i = m.index, rest = t.slice(i + m[0].length);
+  const end = rest.search(new RegExp("^#{2," + m[1].length + "}\\s", "m"));
+  const tech = end < 0 ? rest : rest.slice(0, end), after = end < 0 ? "" : rest.slice(end);
+  return marked.parse(t.slice(0, i)) + `<details class="tech"><summary>技术细节</summary>${marked.parse(tech)}</details>` + marked.parse(after);
+};
 
 async function refresh() {
   try {
@@ -154,7 +168,7 @@ function renderDetail() {
         <div class="meta"><span>来自「${esc(p.task)}」</span><span>${timeOf(new Date(p.modified * 1000).toISOString())} ${v === "accept" ? "提交验收" : "等你确认"}</span></div>
         ${md(p.body)}</article>
         <div class="ask">${S.asking === p.file
-          ? `<div class="hint">AI 正在看单子和相关代码，想好会回在上面「讨论」里，方案有变会直接改单子…</div>`
+          ? `<div class="hint"><span class="spin"></span>AI 正在回复（会看单子和相关代码，一般 1～3 分钟），回复显示在上面「讨论」里，方案有变会直接改单子…</div>`
           : `<textarea id="ask" rows="2" placeholder="有疑问或想改方案，跟 AI 讨论（Enter 发送，Shift+Enter 换行）"></textarea><button class="btn" data-act="ask">发送</button>`}</div>`;
     } else body = `<div class="empty" style="margin-top:80px">${v === "accept" ? "都验收完了。" : "没有要确认的。"}</div>`;
   } else if (v.startsWith("task:") || ((v === "running" || v === "recent") && S.runId)) {
@@ -293,7 +307,11 @@ async function go(view) {
 async function ask() {
   const t = $("#ask"); const msg = t && t.value.trim(); if (!msg || S.asking) return;
   const file = S.sel, kind = S.view;
-  S.asking = file; t.value = ""; renderDetail();
+  S.asking = file; t.value = "";
+  // 先把自己的话显示出来，不用等 AI
+  const p = S.pending.find((x) => x.file === file);
+  if (p) { const hh = new Date().toTimeString().slice(0, 5); p.body = (p.body.includes("\n## 讨论") ? p.body : p.body.trimEnd() + "\n\n## 讨论\n") + `\n\n**我**（${hh}）：${msg}\n`; }
+  renderDetail(); const bb = $(".detail-body"); if (bb) bb.scrollTop = bb.scrollHeight;
   try { await call("discuss", { kind, file, message: msg }); toast("AI 回复了"); }
   catch (e) { toast(String(e)); }
   finally { S.asking = null; await refresh(); const b = $(".detail-body"); if (b) b.scrollTop = b.scrollHeight; }

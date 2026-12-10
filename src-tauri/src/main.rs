@@ -235,7 +235,7 @@ fn main() {
     let _ = ws::ensure(&root);
     let path_env = run::login_path();
     let mut runs = App::load_runs(&root);
-    for r in runs.iter_mut().filter(|r| r.status == "running") { r.status = "failed".into(); r.summary = "百工重启时中断".into(); }
+    for r in runs.iter_mut().filter(|r| r.status == "running") { r.status = "failed".into(); r.summary = "100bot 重启时中断".into(); }
     let app = App {
         inner: Arc::new(Mutex::new(Inner {
             claude: run::find_claude(&path_env),
@@ -254,10 +254,10 @@ fn main() {
         .menu(|h| {
             use tauri::menu::{Menu, PredefinedMenuItem as P, Submenu};
             Menu::with_items(h, &[
-                &Submenu::with_items(h, "百工", true, &[
-                    &P::about(h, Some("关于百工"), Some(tauri::menu::AboutMetadata { name: Some("百工 100bot".into()), comments: Some("自动写代码机器人".into()), ..Default::default() }))?, &P::separator(h)?,
-                    &P::hide(h, Some("隐藏百工"))?, &P::hide_others(h, Some("隐藏其他"))?, &P::show_all(h, Some("全部显示"))?,
-                    &P::separator(h)?, &P::quit(h, Some("退出百工"))?,
+                &Submenu::with_items(h, "100bot", true, &[
+                    &P::about(h, Some("关于 100bot"), Some(tauri::menu::AboutMetadata { name: Some("100bot 百工".into()), comments: Some("自动写代码机器人".into()), ..Default::default() }))?, &P::separator(h)?,
+                    &P::hide(h, Some("隐藏 100bot"))?, &P::hide_others(h, Some("隐藏其他"))?, &P::show_all(h, Some("全部显示"))?,
+                    &P::separator(h)?, &P::quit(h, Some("退出 100bot"))?,
                 ])?,
                 &Submenu::with_items(h, "编辑", true, &[
                     &P::undo(h, Some("撤销"))?, &P::redo(h, Some("重做"))?, &P::separator(h)?,
