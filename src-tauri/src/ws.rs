@@ -134,10 +134,26 @@ pub fn parse_task(name: &str, content: &str) -> Task {
     }
 }
 
+fn order_path(root: &Path) -> std::path::PathBuf { root.join(".taskbot/order.json") }
+
+fn load_order(root: &Path) -> Vec<String> {
+    fs::read_to_string(order_path(root)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+/// 保存左侧任务的显示顺序（拖动排序）。
+pub fn set_order(root: &Path, names: &[String]) -> Result<(), String> {
+    let _ = fs::create_dir_all(root.join(".taskbot"));
+    fs::write(order_path(root), serde_json::to_string(names).unwrap()).map_err(|e| e.to_string())
+}
+
 pub fn load_tasks(root: &Path) -> Vec<Task> {
-    md_files(&root.join("任务")).iter()
+    let order = load_order(root);
+    let mut v: Vec<Task> = md_files(&root.join("任务")).iter()
         .filter_map(|p| fs::read_to_string(p).ok().map(|c| parse_task(&stem(p), &c)))
-        .collect()
+        .collect();
+    // 排过序的在前，新任务按名字排在后面
+    v.sort_by_key(|t| (order.iter().position(|n| n == &t.name).unwrap_or(usize::MAX), t.name.clone()));
+    v
 }
 
 pub fn save_task(root: &Path, t: &Task, old_name: Option<&str>) -> Result<(), String> {
@@ -147,6 +163,8 @@ pub fn save_task(root: &Path, t: &Task, old_name: Option<&str>) -> Result<(), St
         if old != t.name {
             if path.exists() { return Err("已有同名任务".into()); }
             let _ = fs::remove_file(root.join("任务").join(format!("{old}.md")));
+            let order: Vec<String> = load_order(root).into_iter().map(|n| if n == old { t.name.clone() } else { n }).collect();
+            let _ = set_order(root, &order);
         }
     } else if path.exists() {
         return Err("已有同名任务".into());
@@ -181,6 +199,14 @@ pub fn save_project(root: &Path, name: &str, body: &str, old_name: Option<&str>)
         if old != name {
             if path.exists() { return Err("已有同名项目".into()); }
             let _ = fs::remove_file(root.join("项目").join(format!("{old}.md")));
+            // 改名后，任务里「相关项目」跟着改
+            for mut t in load_tasks(root) {
+                if t.projects.iter().any(|p| p == old) {
+                    t.projects = t.projects.iter().map(|p| if p == old { name.to_string() } else { p.clone() }).collect();
+                    let n = t.name.clone();
+                    let _ = save_task(root, &t, Some(&n));
+                }
+            }
         }
     }
     fs::write(path, body).map_err(|e| e.to_string())

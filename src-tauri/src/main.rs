@@ -207,6 +207,11 @@ async fn discuss(app: State<'_, App>, kind: String, file: String, message: Strin
 }
 
 #[tauri::command]
+fn set_task_order(app: State<App>, names: Vec<String>) -> R<()> {
+    ws::set_order(&root(&app), &names)
+}
+
+#[tauri::command]
 fn open_path(path: String) -> R<()> {
     #[cfg(target_os = "macos")]
     let mut c = std::process::Command::new("open");
@@ -277,6 +282,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            set_task_order,
             discuss,
             open_path,
             overview, list_tasks, save_task, set_enabled, delete_item, list_projects, save_project,

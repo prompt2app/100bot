@@ -58,6 +58,8 @@ function render() {
 }
 
 function renderNav() {
+  if (S.drag) return; // 正在拖动排序
+
   const ov = S.ov || {};
   const item = (id, ico, name, count, hot) => `<div class="nav-item ${S.view === id ? "on" : ""}" tabindex="0" data-view="${id}">
     <span class="ico">${ico}</span><span class="name">${name}</span>${count ? `<span class="count ${hot ? "hot" : ""}">${count}</span>` : ""}</div>`;
@@ -173,7 +175,8 @@ function renderDetail() {
     const p = S.projects.find((x) => x.name === S.sel);
     if (p || S.sel === "__new") {
       actions = `${p ? `<button class="btn danger" data-act="delproj">删除</button>` : ""} <button class="btn primary" data-act="saveproj">保存</button>`;
-      body = `<div class="doc"><input id="pj-name" class="title-input" placeholder="项目名称" value="${esc(p?.name || "")}">
+      body = `<div class="doc"><label class="field-label">项目名称</label><input id="pj-name" class="name-input" placeholder="例如：JeecgBoot" value="${esc(p?.name || "")}">
+        <label class="field-label">说明（提示词）</label>
         <div class="tip"><b>这就是一段提示词。</b>里面写几件事、几个项目都可以，用自然语言描述就行：代码在哪、项目之间什么关系、怎么测试发版部署、哪些文件别动。没有固定格式，每次运行原样交给 AI，细节它会自己去仓库里看。</div>
         <textarea id="pj-body" class="editor" style="min-height:300px" placeholder="例如：github.com/你的组织/你的仓库，本地 ~/Code/你的仓库，后端 mvn、前端 pnpm……">${esc(p?.body || "")}</textarea></div>`;
     } else body = `<div class="empty" style="margin-top:80px">选一个项目，或者新建一个。</div>`;
@@ -300,6 +303,41 @@ document.addEventListener("keydown", (e) => {
 });
 
 document.addEventListener("input", (e) => { if (e.target.closest(".detail") && e.target.id !== "note") S.dirty = true; });
+
+// 拖动左侧任务调整顺序（不用 HTML5 拖放，WebView 里不可靠）
+document.addEventListener("mousedown", (e) => {
+  const it = e.button === 0 && e.target.closest('.nav-item[data-view^="task:"]');
+  if (!it) return;
+  const y0 = e.clientY; let on = false, target = null, after = false;
+  const items = () => [...document.querySelectorAll('.nav-item[data-view^="task:"]')];
+  const clear = () => items().forEach((x) => x.classList.remove("drop-before", "drop-after"));
+  const move = (ev) => {
+    if (!on && Math.abs(ev.clientY - y0) < 5) return;
+    if (!on) { on = true; S.drag = true; it.classList.add("dragging"); }
+    clear(); target = null;
+    for (const x of items()) {
+      const r = x.getBoundingClientRect();
+      if (ev.clientY >= r.top && ev.clientY < r.bottom) { target = x; after = ev.clientY > r.top + r.height / 2; break; }
+    }
+    if (target && target !== it) target.classList.add(after ? "drop-after" : "drop-before");
+  };
+  const up = async () => {
+    document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up);
+    if (!on) return;
+    window.addEventListener("click", (c) => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true });
+    it.classList.remove("dragging"); clear(); S.drag = false;
+    if (!target || target === it) return;
+    const names = S.tasks.map((t) => t.name);
+    const from = it.dataset.view.slice(5), to = target.dataset.view.slice(5);
+    names.splice(names.indexOf(from), 1);
+    names.splice(names.indexOf(to) + (after ? 1 : 0), 0, from);
+    S.tasks.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
+    renderNav();
+    await call("set_task_order", { names }).catch((er) => toast(String(er)));
+    refresh();
+  };
+  document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+});
 
 document.addEventListener("click", async (e) => {
   const el = (s) => e.target.closest(s);
