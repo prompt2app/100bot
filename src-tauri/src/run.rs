@@ -55,6 +55,9 @@ pub struct App {
     pub stop: Arc<Notify>,
 }
 
+/// 100bot 正在退出（退出时会结束正在跑的 Claude Code）
+pub static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub const RULES: &str = r#"你是「100bot（百工）」按定时启动的 Claude Code，在工作区根目录运行，旁边没有人看着。
 你要自己发现新任务、自己分析验证、自己写代码测试、自己发布上线；人只做两件事：批量确认复杂的任务、验收做完的任务。
 过程中的说明、评论、报告一律用中文。
@@ -356,7 +359,12 @@ impl App {
             None => match result {
                 Some((text, false)) if code == Some(0) => ("ok".to_string(), text),
                 Some((text, _)) => ("failed".to_string(), text),
-                None => ("failed".to_string(), format!("Claude Code 异常退出（{}）：{}", code.map(|c| c.to_string()).unwrap_or("?".into()),
+                // 没有退出码 = 被信号结束：退出 100bot 时是我们自己结束的，不算失败
+                None if code.is_none() && QUITTING.load(std::sync::atomic::Ordering::SeqCst) =>
+                    ("stopped".to_string(), "100bot 退出时中断了这次运行，下次定时会重新处理".to_string()),
+                None if code.is_none() => ("failed".to_string(), format!("Claude Code 被结束了（没有退出码，可能是进程被系统或其他程序关掉）{}",
+                    err_tail.iter().cloned().collect::<Vec<_>>().join(" "))),
+                None => ("failed".to_string(), format!("Claude Code 异常退出（退出码 {}）：{}", code.unwrap_or_default(),
                     err_tail.iter().cloned().collect::<Vec<_>>().join(" "))),
             },
         };

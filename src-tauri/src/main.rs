@@ -268,7 +268,7 @@ fn main() {
     let path_env = run::login_path();
     let mut runs = App::load_runs(&root);
     fill_task_ids(&root, &mut runs);
-    for r in runs.iter_mut().filter(|r| r.status == "running") { r.status = "failed".into(); r.summary = "100bot 重启时中断".into(); }
+    for r in runs.iter_mut().filter(|r| r.status == "running") { r.status = "stopped".into(); r.summary = "100bot 退出时中断了这次运行，下次定时会重新处理".into(); }
     let app = App {
         inner: Arc::new(Mutex::new(Inner {
             claude: run::find_claude(&path_env),
@@ -326,6 +326,9 @@ fn main() {
         .expect("启动失败")
         .run(|h, e| {
             // 退出百工时，把正在跑的 Claude 整组结束，免得它在后台继续干活
+            if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = e {
+                run::QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
             if let tauri::RunEvent::Exit = e {
                 if let Some(pid) = h.state::<App>().inner.lock().unwrap().pid {
                     #[cfg(unix)]
