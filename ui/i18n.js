@@ -223,6 +223,9 @@ const DICT = {
   "不做": ["Decline", "やらない"],
   "通过": ["Accept", "合格"],
   "不通过": ["Reject", "不合格"],
+  "反馈问题": ["Send Feedback", "フィードバック"],
+  "反馈问题…": ["Send Feedback…", "フィードバックを送る…"],
+  "填写问题描述，可附截图；点击提交时才会发送到 prompt2app.cn": ["Describe the problem, optionally with a screenshot. Nothing is sent to prompt2app.cn until you press Submit", "問題の内容を書き、必要ならスクリーンショットを添付できます。送信ボタンを押すまで prompt2app.cn には何も送られません"],
 };
 const I18N = { en: {}, ja: {} };
 for (const k in DICT) { I18N.en[k] = DICT[k][0]; I18N.ja[k] = DICT[k][1]; }

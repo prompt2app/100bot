@@ -260,6 +260,7 @@ function renderDetailInner() {
       <div class="form" style="margin-top:18px">
         <label>${t("语言")}</label><div class="val"><div class="seg" id="langSeg">${LANGS.map(([k, l]) => `<button type="button" class="${(ov.lang_pref || "") === k ? "on" : ""}" data-lang="${k}">${l}</button>`).join("")}</div></div>
         <label>${t("界面大小")}</label><div class="val"><div class="seg" id="zoomSeg">${ZOOMS.map(([z, l]) => `<button type="button" class="${Math.abs(zoom - z) < 0.01 ? "on" : ""}" data-zoom="${z}">${t(l)}</button>`).join("")}</div><span class="hint">${t("{k}+ / {k}- / {k}0 也可调整", { k: IS_WIN ? "Ctrl " : "⌘" })}</span></div>
+        <label>${t("反馈问题")}</label><div class="val"><button class="btn" data-feedback="1">${t("反馈问题…")}</button><span class="hint">${t("填写问题描述，可附截图；点击提交时才会发送到 prompt2app.cn")}</span></div>
         <label>${t("工作区")}</label><div class="val"><span>${esc(ov.root)}</span><button class="btn" data-act="pickroot">${t("更换…")}</button><button class="btn" data-open="${esc(ov.root)}">${IS_WIN ? t("在资源管理器中打开") : t("在访达中打开")}</button></div>
         <label>Claude Code</label><div class="val">${ov.claude ? `${esc(ov.claude)} <span class="ok-text">✓ ${t("已找到")}</span>` : `<span style="color:var(--bad)">${t("没找到 claude 命令，请先安装 Claude Code")}</span>`}</div>
         <label>${t("人工验收")}</label><div class="val"><label class="switch-row" style="padding:0"><input type="checkbox" id="acceptOn" ${ov.accept_on ? "checked" : ""}><i class="switch"></i></label>
@@ -629,6 +630,14 @@ document.addEventListener("click", async (e) => {
   if (x) acctSheet(S.accounts.find((a) => a.name === x.dataset.acct));
   if (d && confirm(t("删除账号「{x}」？", { x: d.dataset.delacct }))) { await call("delete_account", { name: d.dataset.delacct }).catch(fail); S.accounts = await call("list_accounts"); renderDetail(); toast(t("已删除")); }
 });
+
+// 「反馈问题」：设置页按钮和原生菜单「反馈问题…」都调这里，弹出 feedback-sdk 窗口（ui/vendor/p2a-feedback.js）
+async function openFeedback() {
+  const version = await T.app.getVersion().catch(() => "dev");
+  window.P2AFeedback.open({ app: "100bot", version, lang: LANG, theme: "auto" });
+}
+T.event.listen("menu://feedback", () => openFeedback());
+document.addEventListener("click", (e) => { if (e.target.closest("[data-feedback]")) openFeedback(); });
 
 // 新版本提醒：启动 10 秒后、之后每 12 小时读一次官网的 latest.json（固定地址，不带任何用户信息），有新版就在左下角提示，点了打开下载页
 const UPDATE_URL = "https://prompt2app.dev/apps/100bot/latest.json";

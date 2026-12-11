@@ -14,7 +14,7 @@ use serde::Serialize;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use ws::{Pending, Project, Task};
 
 type R<T> = Result<T, String>;
@@ -193,6 +193,7 @@ fn build_menu<R: tauri::Runtime>(h: &tauri::AppHandle<R>) -> tauri::Result<tauri
     Menu::with_items(h, &[
         &Submenu::with_items(h, "100bot", true, &[
             &P::about(h, Some(&s("关于 100bot")), Some(tauri::menu::AboutMetadata { name: Some("100bot".into()), comments: Some(s("自动写代码机器人")), ..Default::default() }))?, &P::separator(h)?,
+            &tauri::menu::MenuItem::with_id(h, "feedback", s("反馈问题…"), true, None::<&str>)?, &P::separator(h)?,
             &P::hide(h, Some(&s("隐藏 100bot")))?, &P::hide_others(h, Some(&s("隐藏其他")))?, &P::show_all(h, Some(&s("全部显示")))?,
             &P::separator(h)?, &P::quit(h, Some(&s("退出 100bot")))?,
         ])?,
@@ -330,6 +331,9 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .manage(app.clone())
         .menu(|h| build_menu(h))
+        .on_menu_event(|app, ev| {
+            if ev.id().as_ref() == "feedback" { let _ = app.emit("menu://feedback", ()); }
+        })
         .setup(move |a| {
             let win = a.get_webview_window("main").unwrap();
             #[cfg(target_os = "macos")]
