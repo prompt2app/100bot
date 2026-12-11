@@ -1,4 +1,4 @@
-# 100bot 百工 · 自動コーディングボット
+# 100bot · 自動コーディングボット
 
 [中文](README.md) | [English](README.en.md) | **日本語** | [한국어](README.ko.md)
 
