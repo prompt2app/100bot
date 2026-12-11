@@ -54,15 +54,87 @@ Watch for new tasks → AI writes code → AI deploys & releases → Notify peop
 
 In order: discuss a plan with the AI in "Pending Confirmation" and click "Approve" → watch it in "Running" as it checks issues, edits code, tests and commits → click "Pass" in "Pending Acceptance" → a task itself is just a prompt plus a schedule.
 
-## Screenshots
+<!-- guide:start -->
+## How to use
 
-| Pending Confirmation: the AI writes a plan first; discuss it, then batch-approve | Run log: every step, live |
+### Finds work by itself
+**Looks for work on a schedule, so you don't have to assign it.** `Auto run` `New task`
+
+![Finds work by itself](docs/screenshots/task.png)
+
+In "New task", write where to find tasks, what to do and how often to run. The mode can be "Fully automatic" or "Confirm sensitive actions".
+
+1. First install and sign in to Claude Code on your computer, so the claude command works in a terminal
+2. Click "New task" on the left and say clearly what to do, such as "Check new GitHub issues"
+3. Choose "How often", for example every 30 minutes or every day 09:00
+4. Turn on "Auto run" at the bottom left
+
+### To confirm: you decide the tricky stuff
+**Not sure? It asks you first.** `Pending` `Approve` `Decline`
+
+![To confirm: you decide the tricky stuff](docs/screenshots/confirm.png)
+
+Anything involving deleting data, billing, security permissions or irreversible external actions goes into "To confirm" first, with the request written in plain language. You can click "Approve" or "Decline" and write down why.
+
+1. Click "To confirm" on the left and read what the request says
+2. Click "Approve" to start the work, or "Decline" and say why
+3. To change the plan, just tell Claude Code in the box below
+
+### Run log: see what it's doing
+**Every step is recorded, clear as day.** `Running` `Stop and pause` `Pause this task`
+
+![Run log: see what it's doing](docs/screenshots/run.png)
+
+For a running task, every step is recorded in "Run log", including which files it read and which commands it ran. If something looks wrong, you can stop it at any time.
+
+1. Click "Running" on the left and select the task you want to view
+2. Check every step in "Run log"
+3. To stop, click "Stop and pause"; to pause just this one task, click "Pause this task"
+
+### To accept: test, then pass in one click
+**Done. Give it a try, just one click.** `To accept` `Pass` `Reject`
+
+![To accept: test, then pass in one click](docs/screenshots/accept.png)
+
+Finished tasks go to "To accept" first. Check "What changed" and "Please verify". If the test is fine, click "Pass"; if something is wrong, describe what and click "Reject", and it will keep working on it.
+
+1. Click "To accept" on the left and select the task
+2. Test by following the steps in "Please verify"
+3. If it's fine, click "Pass"; if not, describe what's wrong in the box and click "Reject"
+4. By default you accept in Teambition and GitHub. Turn on "Manual acceptance" in Settings to click Pass here
+
+### Projects: tell it where the code is
+**A few plain sentences make a job description.** `Item` `New project` `Related projects`
+
+![Projects: tell it where the code is](docs/screenshots/project.png)
+
+Write where the code is, how to test it, how to release it and who to notify in one paragraph. No code and no fixed format. One project can be shared by multiple tasks.
+
+1. Under "Workspace" on the left, click "Projects", then "New project"
+2. Say which directory the code is in, and how to test and release it
+3. In the task's "Related projects", check it
+
+## More handy features
+
+| Feature | How | Shortcut |
+|---|---|---|
+| Chinese, English, Japanese | Change the interface language in Settings; it follows the system by default. AI-written replies, confirmation requests and reports use the same language. | `Settings` |
+| Interface size | In Settings you can choose Small, Standard or Large, or adjust any time with shortcuts. | `⌘+` `⌘-` `⌘0` |
+| New version notice | When a new version is available, a notice appears at the bottom left. Click it to open the download page. | `Bottom-left notice` |
+| Report a problem | In the "100bot" menu, click "Report a problem" to write down a problem or suggestion, and you can attach a screenshot. | `Report a problem` |
+| Trash | Deleted tasks and projects go to the trash first. You can restore them or delete them for good. | `Trash` |
+
+## Keyboard shortcuts
+
+| Action | Shortcut |
 |---|---|
-| ![Pending Confirmation](docs/screenshots/confirm.png) | ![Run log](docs/screenshots/run.png) |
-| **Pending Acceptance: released and waiting for your Pass / Fail** | **Task: a prompt + a schedule, fully automatic or confirm-sensitive** |
-| ![Pending Acceptance](docs/screenshots/accept.png) | ![Task](docs/screenshots/task.png) |
-| **Project: plain-language notes on where the code is and how to test & release** | |
-| ![Project](docs/screenshots/project.png) | |
+| Send to Claude Code | `Return` |
+| New line in the input box | `Shift+Return` |
+| Zoom in | `⌘+` |
+| Zoom interface out | `⌘-` |
+| Restore default size | `⌘0` |
+
+<!-- guide:end -->
 
 ## Getting started
 
