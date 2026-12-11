@@ -191,11 +191,11 @@ fn build_menu<R: tauri::Runtime>(h: &tauri::AppHandle<R>) -> tauri::Result<tauri
     use tauri::menu::{Menu, PredefinedMenuItem as P, Submenu};
     let s = |x: &str| tr(x);
     Menu::with_items(h, &[
-        &Submenu::with_items(h, "100bot", true, &[
-            &P::about(h, Some(&s("关于 100bot")), Some(tauri::menu::AboutMetadata { name: Some("100bot".into()), comments: Some(s("自动写代码机器人")), ..Default::default() }))?, &P::separator(h)?,
+        &Submenu::with_items(h, "100bot 百工", true, &[
+            &P::about(h, Some(&s("关于 100bot 百工")), Some(tauri::menu::AboutMetadata { name: Some("100bot 百工".into()), comments: Some(s("自动写代码机器人")), ..Default::default() }))?, &P::separator(h)?,
             &tauri::menu::MenuItem::with_id(h, "feedback", s("反馈问题…"), true, None::<&str>)?, &P::separator(h)?,
-            &P::hide(h, Some(&s("隐藏 100bot")))?, &P::hide_others(h, Some(&s("隐藏其他")))?, &P::show_all(h, Some(&s("全部显示")))?,
-            &P::separator(h)?, &P::quit(h, Some(&s("退出 100bot")))?,
+            &P::hide(h, Some(&s("隐藏 100bot 百工")))?, &P::hide_others(h, Some(&s("隐藏其他")))?, &P::show_all(h, Some(&s("全部显示")))?,
+            &P::separator(h)?, &P::quit(h, Some(&s("退出 100bot 百工")))?,
         ])?,
         &Submenu::with_items(h, &s("编辑"), true, &[
             &P::undo(h, Some(&s("撤销")))?, &P::redo(h, Some(&s("重做")))?, &P::separator(h)?,

@@ -67,13 +67,13 @@ pub fn ai_reply_lang() -> &'static str {
 
 const TABLE: &[(&str, &str, &str)] = &[
     // 菜单
-    ("关于 100bot", "About 100bot", "100bot について"),
+    ("关于 100bot 百工", "About 100bot", "100bot について"),
     ("反馈问题…", "Send Feedback…", "フィードバックを送る…"),
     ("自动写代码机器人", "Automatic coding bot", "自動コーディングロボット"),
-    ("隐藏 100bot", "Hide 100bot", "100bot を隠す"),
+    ("隐藏 100bot 百工", "Hide 100bot", "100bot を隠す"),
     ("隐藏其他", "Hide Others", "ほかを隠す"),
     ("全部显示", "Show All", "すべてを表示"),
-    ("退出 100bot", "Quit 100bot", "100bot を終了"),
+    ("退出 100bot 百工", "Quit 100bot", "100bot を終了"),
     ("编辑", "Edit", "編集"),
     ("撤销", "Undo", "取り消す"),
     ("重做", "Redo", "やり直す"),

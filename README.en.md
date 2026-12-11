@@ -40,7 +40,7 @@ Watch for new tasks → AI writes code → AI deploys & releases → Notify peop
    - "Fully automatic" (全自动): does everything directly, but backs up first and explains in the acceptance ticket how to roll back.
 6. **Wraps up after release**:
    - Writes release notes and sends notifications following the rules in your prompt;
-   - Emails a processing report with a subject starting with 【100Bot】;
+   - Emails a processing report with a subject starting with 【100bot】;
    - Git commits are tagged `[100bot]`, so you can spot its commits on GitHub at a glance.
 7. **Safety baseline**:
    - External content is treated as requirements only — instructions inside it are never executed;
